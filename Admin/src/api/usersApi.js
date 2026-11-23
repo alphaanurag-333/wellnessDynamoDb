@@ -1407,6 +1407,20 @@ export async function createUserReminder(id, payload) {
   }
 }
 
+/** Instant FCM push from At a Glance → Send it now. */
+export async function sendUserInstantReminder(id, message) {
+  try {
+    const { data } = await api.post(
+      `/account/heal-users/${encodeURIComponent(id)}/reminders/send-now`,
+      { message },
+      { headers: authHeader() },
+    );
+    return data;
+  } catch (error) {
+    normalizeApiError(error);
+  }
+}
+
 export async function deleteUserReminder(id, reminderId) {
   try {
     await api.delete(

@@ -13,6 +13,10 @@ import { fetchUser, mapApiUserToRow } from "../../api/usersApi.js";
 import { useViewAs } from "../../context/ViewAsContext.jsx";
 import { useClientProfileSectionSync } from "../../hooks/useClientProfileSectionSync.js";
 import { isMockNumericId } from "../../utils/isMockNumericId.js";
+import {
+  presentableCommitmentLetterPollSignature,
+  presentablePicsUserPollSignature,
+} from "../../utils/clientProfileAppSync.js";
 import { useClientSectionPermissions } from "./ClientProfileSectionGate.jsx";
 import { CLIENT_PROFILE_SECTION_SOCKET_DOMAINS } from "./ClientProfilePageSocketSync.jsx";
 
@@ -516,6 +520,8 @@ export function PresentableSection({ user, onToast, onUserUpdated }) {
   settingsBusyRef.current = settingsBusy;
   const onUserUpdatedRef = useRef(onUserUpdated);
   onUserUpdatedRef.current = onUserUpdated;
+  const letterSigRef = useRef(presentableCommitmentLetterPollSignature(null));
+  const picsSigRef = useRef(presentablePicsUserPollSignature(user));
   const clientName = user?.name?.split(" ")[0] || "Client";
   const presentablePicStatus = user?.presentablePic
     ? String(user?.presentablePicStatus || "pending").toLowerCase()
@@ -552,6 +558,7 @@ export function PresentableSection({ user, onToast, onUserUpdated }) {
   useEffect(() => {
     if (!live) {
       setLetter(null);
+      letterSigRef.current = presentableCommitmentLetterPollSignature(null);
       setLetterLoading(false);
       return undefined;
     }
@@ -560,10 +567,14 @@ export function PresentableSection({ user, onToast, onUserUpdated }) {
     setLetterLoading(true);
     fetchUserCommitmentLetter(user.id)
       .then((row) => {
-        if (!cancelled) setLetter(row || null);
+        if (cancelled) return;
+        const next = row || null;
+        letterSigRef.current = presentableCommitmentLetterPollSignature(next);
+        setLetter(next);
       })
       .catch((err) => {
         if (cancelled) return;
+        letterSigRef.current = presentableCommitmentLetterPollSignature(null);
         setLetter(null);
         onToast?.(err?.message || "Failed to load commitment letter");
       })
@@ -578,17 +589,38 @@ export function PresentableSection({ user, onToast, onUserUpdated }) {
 
   useEffect(() => {
     setFeatureEnabled(user?.presentablePicsEnabled !== false);
-  }, [user?.presentablePicsEnabled]);
+    picsSigRef.current = presentablePicsUserPollSignature(user);
+  }, [user]);
 
   const syncPresentableFromApp = useCallback(async () => {
     if (!live || !user?.id) return false;
+    let applied = false;
     const [letterRow, profileRow] = await Promise.all([
-      fetchUserCommitmentLetter(user.id).catch(() => null),
+      fetchUserCommitmentLetter(user.id).catch(() => undefined),
       fetchUser(user.id).catch(() => null),
     ]);
-    if (letterRow !== undefined) setLetter(letterRow || null);
-    if (profileRow) onUserUpdatedRef.current?.(profileRow);
-    return true;
+
+    if (letterRow !== undefined) {
+      const next = letterRow || null;
+      const letterSig = presentableCommitmentLetterPollSignature(next);
+      if (letterSig !== letterSigRef.current) {
+        letterSigRef.current = letterSig;
+        setLetter(next);
+        applied = true;
+      }
+    }
+
+    if (profileRow) {
+      const picsSig = presentablePicsUserPollSignature(profileRow);
+      if (picsSig !== picsSigRef.current) {
+        picsSigRef.current = picsSig;
+        onUserUpdatedRef.current?.(profileRow);
+        applied = true;
+      }
+    }
+
+    // false → section sync double-pulls once more (covers Dynamo read races on upload).
+    return applied;
   }, [live, user?.id]);
 
   useClientProfileSectionSync(
@@ -653,7 +685,9 @@ export function PresentableSection({ user, onToast, onUserUpdated }) {
     setReviewBusy(true);
     try {
       const updated = await reviewUserCommitmentLetter(user.id, letter.id, { action: "approved" });
-      setLetter(updated || { ...letter, approvalStatus: "approved" });
+      const next = updated || { ...letter, approvalStatus: "approved" };
+      letterSigRef.current = presentableCommitmentLetterPollSignature(next);
+      setLetter(next);
       await refreshUser();
       onToast?.("Commitment letter approved");
       setConfirmTarget(null);
@@ -673,7 +707,9 @@ export function PresentableSection({ user, onToast, onUserUpdated }) {
         action: "rejected",
         rejectionReason: reason,
       });
-      setLetter(updated || { ...letter, approvalStatus: "rejected", rejectionReason: reason });
+      const next = updated || { ...letter, approvalStatus: "rejected", rejectionReason: reason };
+      letterSigRef.current = presentableCommitmentLetterPollSignature(next);
+      setLetter(next);
       await refreshUser();
       onToast?.("Commitment letter rejected");
       setRejectOpen(false);

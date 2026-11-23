@@ -265,3 +265,43 @@ export function personalProfileRemoteSignature(row) {
     String(row.clientCategory || ""),
   ].join(ROW_SEP);
 }
+
+/** Commitment letter fingerprint for Presentable socket sync. */
+export function presentableCommitmentLetterPollSignature(letter) {
+  if (!letter) return "none";
+  return [
+    letter.id || letter._id || "",
+    letter.approvalStatus || "",
+    letter.updatedAt || "",
+    letter.createdAt || "",
+    letter.pdfKey || letter.pdfUrl || letter.url || "",
+    letter.rejectionReason || "",
+    letter.resubmissionCount ?? "",
+    letter.reviewedAt || "",
+  ].join(ROW_SEP);
+}
+
+/** Presentable pic fields on the user row for Presentable socket sync. */
+export function presentablePicsUserPollSignature(row) {
+  if (!row) return "";
+  const history = Array.isArray(row.presentablePicHistory) ? row.presentablePicHistory : [];
+  const historySig = history
+    .map((item) =>
+      [
+        item?.url || "",
+        item?.status || "",
+        item?.uploadedAt || "",
+        item?.reviewedAt || "",
+      ].join(":")
+    )
+    .join("|");
+  return [
+    row.presentablePicsEnabled === false ? "0" : "1",
+    row.presentablePic || "",
+    row.presentablePicStatus || "",
+    row.presentablePicUploadedAt || "",
+    row.presentablePicReviewedAt || "",
+    historySig,
+    row.updatedAt || "",
+  ].join(ROW_SEP);
+}

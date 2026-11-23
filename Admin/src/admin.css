@@ -13735,6 +13735,11 @@
   gap: 8px;
 }
 
+.updated-admin .ua-cp-comms__bar--send-now {
+  grid-template-columns: minmax(112px, auto) minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
 .updated-admin .ua-cp-comms__label {
   font-size: 13px;
   font-weight: 700;
@@ -22168,6 +22173,13 @@ scrollbar-width: thin;
 .updated-admin .ua-cp-launch-guide__add--avoid {
   border-color: #f0c7b6;
   color: #c95a2c;
+}
+
+.updated-admin .ua-cp-launch-guide__push-hint {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #b45309;
 }
 
 .updated-admin .ua-cp-launch-guide__foot {
@@ -65710,6 +65722,14 @@ scrollbar-width: thin;
 
   .updated-admin .ua-cp-comms__bar--reminders .ua-cp-comms__input--reminder {
     grid-column: 1 / -1;
+  }
+
+  .updated-admin .ua-cp-comms__bar--send-now {
+    grid-template-columns: 1fr;
+  }
+
+  .updated-admin .ua-cp-comms__bar--send-now .ua-cp-comms__action {
+    width: 100%;
   }
 
   .updated-admin .ua-cp-comms__bar .ua-cp-reminder-time,

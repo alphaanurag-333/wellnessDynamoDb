@@ -15,6 +15,7 @@ const {
 const {
   listCoachUserRemindersController,
   createCoachUserReminderController,
+  sendCoachUserInstantReminderController,
   updateCoachUserReminderController,
   toggleCoachUserReminderController,
   deleteCoachUserReminderController,
@@ -272,6 +273,7 @@ const careReminders = staff("console.diet.view", { admin: "users.clientHub.care.
 const careRemindersWrite = staff("console.diet.edit", { admin: "users.clientHub.care.reminders", coach: "clientTab.care.reminders" });
 router.get("/:userId/reminders", careReminders, listCoachUserRemindersController);
 router.post("/:userId/reminders", careRemindersWrite, createCoachUserReminderController);
+router.post("/:userId/reminders/send-now", careRemindersWrite, sendCoachUserInstantReminderController);
 router.put("/:userId/reminders/:reminderId", careRemindersWrite, updateCoachUserReminderController);
 router.patch("/:userId/reminders/:reminderId/toggle", careRemindersWrite, toggleCoachUserReminderController);
 router.delete("/:userId/reminders/:reminderId", requireAdmin, deleteCoachUserReminderController);

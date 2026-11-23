@@ -13,6 +13,7 @@ import {
   mapUserRowWithOnboardingSync,
   saveUserCoachInsight,
   deleteUserCoachInsight,
+  sendUserInstantReminder,
 } from "../../api/usersApi.js";
 import {
   acceptOnboardingMeetingRequest,
@@ -425,6 +426,7 @@ const COACH_MESSAGE_DURATIONS = [
 ];
 const DEFAULT_COACH_MESSAGE_DURATION = 24;
 const REMINDER_NAME_MAX = 120;
+const INSTANT_REMINDER_MAX = 200;
 const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 const WEEKDAY_CHIPS = [
   { i: 0, label: "S" },
@@ -493,6 +495,8 @@ function CommsBlock({ user, onToast, reminders, setReminders, onOpenList, canEdi
   const [reminderTime, setReminderTime] = useState("07:00");
   const [reminderDays, setReminderDays] = useState(ALL_WEEKDAYS);
   const [savingReminder, setSavingReminder] = useState(false);
+  const [instantMessage, setInstantMessage] = useState("");
+  const [sendingInstant, setSendingInstant] = useState(false);
 
   const insightSigRef = useRef("");
   const messageDraftActiveRef = useRef(false);
@@ -649,6 +653,33 @@ function CommsBlock({ user, onToast, reminders, setReminders, onOpenList, canEdi
     }
   };
 
+  const sendInstantReminder = async () => {
+    const trimmed = instantMessage.trim();
+    if (!trimmed) {
+      onToast("Write a short message first");
+      return;
+    }
+    if (trimmed.length > INSTANT_REMINDER_MAX) {
+      onToast(`Message must be at most ${INSTANT_REMINDER_MAX} characters`);
+      return;
+    }
+    if (isMock) {
+      onToast("Demo profiles cannot send push notifications.");
+      return;
+    }
+
+    setSendingInstant(true);
+    try {
+      const data = await sendUserInstantReminder(userId, trimmed);
+      setInstantMessage("");
+      onToast(data?.message || "Push sent to the client");
+    } catch (err) {
+      onToast(err?.message || "Failed to send push");
+    } finally {
+      setSendingInstant(false);
+    }
+  };
+
   return (
     <div className="ua-cp-comms-stack">
       {canEdit ? (
@@ -769,6 +800,31 @@ function CommsBlock({ user, onToast, reminders, setReminders, onOpenList, canEdi
         </button>
         <button type="button" className="ua-cp-btn ua-cp-btn--outline ua-cp-comms__action" onClick={onOpenList}>
           List ({reminders.length})
+        </button>
+      </div>
+      <div className="ua-cp-comms__bar ua-cp-comms__bar--send-now">
+        <span className="ua-cp-comms__label">📲 Send it now</span>
+        <input
+          className="ua-cp-comms__input"
+          placeholder="Short push message (e.g. Drink water now)"
+          maxLength={INSTANT_REMINDER_MAX}
+          value={instantMessage}
+          disabled={sendingInstant}
+          onChange={(e) => setInstantMessage(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              sendInstantReminder();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="ua-cp-btn ua-cp-btn--primary ua-cp-comms__action"
+          disabled={sendingInstant}
+          onClick={sendInstantReminder}
+        >
+          {sendingInstant ? "Sending…" : "Send"}
         </button>
       </div>
       </>

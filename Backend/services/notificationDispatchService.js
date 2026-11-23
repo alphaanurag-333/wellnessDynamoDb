@@ -35,6 +35,7 @@ const FCM_TYPE_BY_KIND = {
   internal_parameters_upload: "internal_parameters_upload_notification",
   diet_plan_assignment: "diet_plan_assignment_notification",
   coach_reminder: "reminder_notification",
+  coach_instant_reminder: "coach_instant_reminder_notification",
   reminder_due: "reminder_due_notification",
   daily_reflection_reminder: "daily_reflection_reminder_notification",
   physical_exercise_assigned: "physical_exercise_notification",
@@ -554,6 +555,31 @@ async function dispatchCoachReminderNotification({
 
   runPushSafely(deliverTargetedPush(userId, notification));
   return notification;
+}
+
+/** Instant coach push (At a Glance → Send it now). Creates inbox + FCM. */
+async function dispatchCoachInstantReminderNotification({
+  userId,
+  message,
+  coachName = null,
+  actorUserId = null,
+}) {
+  const body = String(message || "").trim();
+  const name = String(coachName || "Your coach").trim() || "Your coach";
+  const title = "Reminder from your coach";
+
+  const notification = await createTargetedNotification({
+    userId,
+    kind: "coach_instant_reminder",
+    message: body,
+    referenceType: "coach_instant_reminder",
+    actorUserId,
+    title,
+    comment: name,
+  });
+
+  const push = await deliverTargetedPush(userId, notification);
+  return { notification, push };
 }
 
 /**
@@ -1387,6 +1413,7 @@ module.exports = {
   dispatchDietPlanAssignmentNotification,
   dispatchWellnessPrescriptionAssignedNotification,
   dispatchCoachReminderNotification,
+  dispatchCoachInstantReminderNotification,
   ensureReminderDueInbox,
   dispatchDailyReflectionBedtimeNotification,
   ensureDailyReflectionBedtimeReminderNotification,
