@@ -59,6 +59,7 @@ const KIND = new Set([
   "counselling_period_selected",
   "counselling_time_requested",
   "counselling_scheduled",
+  "counselling_meeting_reminder",
   "counselling_cancelled",
   "counselling_request_declined",
   "program_checkout_triggered",

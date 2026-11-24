@@ -11,6 +11,7 @@ const {
   dispatchSupplementDeliveryRequestedCoachNotificationAsync,
   dispatchSupplementBillUploadedCoachNotificationAsync,
 } = require("../../services/notificationDispatchService");
+const { notifyClientProfileFromReq } = require("../../services/clientProfileRealtime");
 const { loadRecommendationForUser } = require("../helpers/supplementControllerHelpers");
 
 const S3_FOLDER = "supplement-bills";
@@ -68,6 +69,9 @@ exports.requestSupplementDeliveryController = asyncHandler(async (req, res) => {
     user,
     recommendationId,
   });
+  notifyClientProfileFromReq(req, userId, "nutritions", "supplementDelivery.requested", {
+    recommendationId,
+  });
 
   return res.status(200).json({
     status: true,
@@ -99,6 +103,9 @@ exports.uploadSupplementBillController = asyncHandler(async (req, res) => {
   const user = await getUserById(userId);
   dispatchSupplementBillUploadedCoachNotificationAsync({
     user,
+    recommendationId,
+  });
+  notifyClientProfileFromReq(req, userId, "nutritions", "supplementBill.uploaded", {
     recommendationId,
   });
 

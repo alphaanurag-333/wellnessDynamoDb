@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   acceptHealConsultancyRequest,
+  clearHealConsultancyClientReminder,
   confirmHealConsultancyTime,
   createHealConsultancyTrack,
   fetchHealConsultancyTracks,
   offerHealConsultancyPeriods,
   rejectHealConsultancyIntake,
   rejectHealConsultancyRequest,
+  scheduleHealConsultancyClientReminder,
   updateHealConsultancyTrack,
 } from "../../api/counsellingApi.js";
 import {
@@ -174,6 +176,48 @@ function windowBounds(offer) {
   };
 }
 
+/** Coach-set meeting link shown to the client (do not fall back to Zoom host URLs in the input). */
+function clientMeetingUrl(track) {
+  return String(track?.meetingLink || "").trim() || null;
+}
+
+function isValidHttpUrl(value) {
+  const text = String(value || "").trim();
+  if (!text) return true;
+  try {
+    const url = new URL(text);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+const REMINDER_OFFSET_PRESETS = [
+  { minutes: 15, label: "15 min before" },
+  { minutes: 30, label: "30 min before" },
+  { minutes: 60, label: "1 hour before" },
+  { minutes: 120, label: "2 hours before" },
+];
+
+const DEFAULT_REMINDER_MESSAGE =
+  "Reminder: your counselling session starts soon. Please join on time.";
+
+function toDatetimeLocalValue(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromDatetimeLocalValue(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
 export function CounsellingSection({ user, onToast }) {
   const { loadInbox } = useInbox();
   const { canCreate, canEdit, canDelete } = useClientSectionPermissions("counselling");
@@ -192,6 +236,13 @@ export function CounsellingSection({ user, onToast }) {
   const [pendingCancel, setPendingCancel] = useState(null);
   const [pendingRejectIntake, setPendingRejectIntake] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [linkEditingTrackId, setLinkEditingTrackId] = useState(null);
+  const [linkDraft, setLinkDraft] = useState("");
+  const [reminderEditingTrackId, setReminderEditingTrackId] = useState(null);
+  const [reminderOffsetMinutes, setReminderOffsetMinutes] = useState(30);
+  const [reminderMode, setReminderMode] = useState("offset");
+  const [reminderCustomAt, setReminderCustomAt] = useState("");
+  const [reminderMessage, setReminderMessage] = useState(DEFAULT_REMINDER_MESSAGE);
   const loadInFlightRef = useRef(false);
   const activeTrackSigRef = useRef("");
   const onToastRef = useRef(onToast);
@@ -384,6 +435,309 @@ export function CounsellingSection({ user, onToast }) {
     }
   }
 
+  function meetingLinkFieldValue(track) {
+    if (linkEditingTrackId === track?.id) return linkDraft;
+    return clientMeetingUrl(track) || "";
+  }
+
+  function onMeetingLinkFieldChange(track, value) {
+    if (!track?.id) return;
+    if (linkEditingTrackId !== track.id) setLinkEditingTrackId(track.id);
+    setLinkDraft(value);
+  }
+
+  function onMeetingLinkFieldFocus(track) {
+    if (!track?.id || linkEditingTrackId === track.id) return;
+    setLinkEditingTrackId(track.id);
+    setLinkDraft(clientMeetingUrl(track) || "");
+  }
+
+  async function saveMeetingLink(trackId, rawUrl) {
+    if (!trackId || !canEdit) return;
+    const url = String(rawUrl ?? linkDraft ?? "").trim();
+    if (!url) {
+      onToast?.("Paste a Google Meet, Zoom, or other meeting link");
+      return;
+    }
+    if (!isValidHttpUrl(url)) {
+      onToast?.("Enter a valid http:// or https:// meeting link");
+      return;
+    }
+    setBusy(true);
+    try {
+      await updateHealConsultancyTrack(userId, trackId, { meetingLink: url });
+      onToast?.("Meeting link updated — visible on client page");
+      setLinkEditingTrackId(null);
+      setLinkDraft("");
+      await load();
+    } catch (error) {
+      onToast?.(error.message || "Could not save meeting link");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function renderMeetingLinkControls(track) {
+    if (!track?.id) return null;
+    const savedLink = clientMeetingUrl(track);
+    const fieldValue = meetingLinkFieldValue(track);
+
+    if (!canEdit) {
+      return savedLink ? (
+        <div className="ua-cp-counselling__meeting-link">
+          <p className="ua-cp-counselling__meeting-link-value" title={savedLink}>
+            Meeting link: <a href={savedLink} target="_blank" rel="noreferrer">{savedLink}</a>
+          </p>
+        </div>
+      ) : null;
+    }
+
+    return (
+      <div className="ua-cp-counselling__meeting-link">
+        <label className="ua-cp-counselling__meeting-link-field">
+          <span className="ua-cp-counselling__field-label">Meeting link</span>
+          <div className="ua-cp-counselling__meeting-link-row">
+            <input
+              type="url"
+              inputMode="url"
+              placeholder="Paste Google Meet, Zoom, or any meeting link"
+              value={fieldValue}
+              onFocus={() => onMeetingLinkFieldFocus(track)}
+              onChange={(e) => onMeetingLinkFieldChange(track, e.target.value)}
+              disabled={busy}
+            />
+            <button
+              type="button"
+              className="ua-cp-btn ua-cp-btn--primary ua-cp-btn--sm"
+              onClick={() => void saveMeetingLink(track.id, fieldValue)}
+              disabled={busy}
+            >
+              {busy && linkEditingTrackId === track.id ? "Updating…" : "Update"}
+            </button>
+          </div>
+        </label>
+        <p className="ua-cp-counselling__muted">
+          This link is shown on the client’s counselling page so they can join.
+        </p>
+      </div>
+    );
+  }
+
+  function beginEditClientReminder(track) {
+    if (!track?.id) return;
+    setReminderEditingTrackId(track.id);
+    const offset = Number(track.clientReminderOffsetMinutes);
+    if (Number.isFinite(offset) && offset > 0) {
+      setReminderMode("offset");
+      setReminderOffsetMinutes(offset);
+      setReminderCustomAt("");
+    } else if (track.clientReminderAt) {
+      setReminderMode("custom");
+      setReminderCustomAt(toDatetimeLocalValue(track.clientReminderAt));
+      setReminderOffsetMinutes(30);
+    } else {
+      setReminderMode("offset");
+      setReminderOffsetMinutes(30);
+      setReminderCustomAt("");
+    }
+    setReminderMessage(track.clientReminderMessage || DEFAULT_REMINDER_MESSAGE);
+  }
+
+  function cancelEditClientReminder() {
+    setReminderEditingTrackId(null);
+    setReminderMessage(DEFAULT_REMINDER_MESSAGE);
+    setReminderMode("offset");
+    setReminderOffsetMinutes(30);
+    setReminderCustomAt("");
+  }
+
+  async function saveClientReminder(track) {
+    if (!track?.id || !canEdit) return;
+    const payload = {
+      message: String(reminderMessage || "").trim() || undefined,
+    };
+    if (reminderMode === "custom") {
+      const remindAt = fromDatetimeLocalValue(reminderCustomAt);
+      if (!remindAt) {
+        onToast?.("Choose a valid reminder date and time");
+        return;
+      }
+      payload.remindAt = remindAt;
+    } else {
+      payload.offsetMinutes = Number(reminderOffsetMinutes) || 30;
+    }
+
+    setBusy(true);
+    try {
+      await scheduleHealConsultancyClientReminder(userId, track.id, payload);
+      onToast?.("Client reminder scheduled — push will send before the meeting");
+      cancelEditClientReminder();
+      await load();
+    } catch (error) {
+      onToast?.(error.message || "Could not schedule reminder");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearClientReminder(trackId) {
+    if (!trackId || !canEdit) return;
+    setBusy(true);
+    try {
+      await clearHealConsultancyClientReminder(userId, trackId);
+      onToast?.("Client reminder cleared");
+      cancelEditClientReminder();
+      await load();
+    } catch (error) {
+      onToast?.(error.message || "Could not clear reminder");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function renderClientReminderControls(track) {
+    if (!track?.id || track.status !== "scheduled") return null;
+    const editing = reminderEditingTrackId === track.id;
+    const hasReminder = Boolean(track.clientReminderAt);
+    const alreadySent = Boolean(track.clientReminderSentAt);
+
+    return (
+      <div className="ua-cp-counselling__reminder">
+        <h3>Client push reminder</h3>
+        <p className="ua-cp-counselling__muted">
+          Schedule a notification before {formatWhen(track.scheduledAt)}. Client gets a push at that time.
+        </p>
+
+        {canEdit && editing ? (
+          <div className="ua-cp-counselling__reminder-edit">
+            <div className="ua-cp-counselling__reminder-presets" role="group" aria-label="Reminder timing">
+              {REMINDER_OFFSET_PRESETS.map((preset) => {
+                const on = reminderMode === "offset" && Number(reminderOffsetMinutes) === preset.minutes;
+                return (
+                  <button
+                    key={preset.minutes}
+                    type="button"
+                    className={`ua-cp-counselling__reminder-chip${on ? " is-on" : ""}`}
+                    disabled={busy}
+                    onClick={() => {
+                      setReminderMode("offset");
+                      setReminderOffsetMinutes(preset.minutes);
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className={`ua-cp-counselling__reminder-chip${reminderMode === "custom" ? " is-on" : ""}`}
+                disabled={busy}
+                onClick={() => {
+                  setReminderMode("custom");
+                  if (!reminderCustomAt && track.scheduledAt) {
+                    const thirtyMinBefore = new Date(new Date(track.scheduledAt).getTime() - 30 * 60 * 1000);
+                    setReminderCustomAt(toDatetimeLocalValue(thirtyMinBefore.toISOString()));
+                  }
+                }}
+              >
+                Custom time
+              </button>
+            </div>
+
+            {reminderMode === "custom" ? (
+              <label>
+                <span className="ua-cp-counselling__field-label">Send reminder at</span>
+                <input
+                  type="datetime-local"
+                  value={reminderCustomAt}
+                  onChange={(e) => setReminderCustomAt(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+            ) : null}
+
+            <label className="ua-cp-counselling__notes">
+              <span className="ua-cp-counselling__field-label">Push message</span>
+              <textarea
+                rows={2}
+                maxLength={280}
+                value={reminderMessage}
+                onChange={(e) => setReminderMessage(e.target.value)}
+                disabled={busy}
+                placeholder={DEFAULT_REMINDER_MESSAGE}
+              />
+            </label>
+
+            <div className="ua-cp-counselling__actions">
+              <button
+                type="button"
+                className="ua-cp-btn ua-cp-btn--primary ua-cp-btn--sm"
+                onClick={() => saveClientReminder(track)}
+                disabled={busy}
+              >
+                {busy ? "Saving…" : hasReminder ? "Update reminder" : "Schedule reminder"}
+              </button>
+              <button
+                type="button"
+                className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
+                onClick={cancelEditClientReminder}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="ua-cp-counselling__reminder-summary">
+            {hasReminder ? (
+              <>
+                <p className="ua-cp-counselling__reminder-value">
+                  {alreadySent ? "Sent" : "Scheduled"}: {formatWhen(track.clientReminderAt)}
+                  {track.clientReminderOffsetMinutes
+                    ? ` (${track.clientReminderOffsetMinutes} min before meeting)`
+                    : ""}
+                </p>
+                {track.clientReminderMessage ? (
+                  <p className="ua-cp-counselling__muted">“{track.clientReminderMessage}”</p>
+                ) : null}
+                {alreadySent ? (
+                  <p className="ua-cp-counselling__muted">
+                    Delivered {formatWhen(track.clientReminderSentAt)}
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <p className="ua-cp-counselling__muted">No client reminder scheduled yet.</p>
+            )}
+
+            {canEdit ? (
+              <div className="ua-cp-counselling__actions">
+                <button
+                  type="button"
+                  className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
+                  onClick={() => beginEditClientReminder(track)}
+                  disabled={busy}
+                >
+                  {hasReminder && !alreadySent ? "Edit reminder" : "Schedule reminder"}
+                </button>
+                {hasReminder && !alreadySent ? (
+                  <button
+                    type="button"
+                    className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
+                    onClick={() => clearClientReminder(track.id)}
+                    disabled={busy}
+                  >
+                    Clear reminder
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   async function patchStatus(status) {
     if (!activeTrack) return;
     await patchTrackStatus(activeTrack.id, status);
@@ -509,16 +863,8 @@ export function CounsellingSection({ user, onToast }) {
           ) : null}
           <div className="ua-cp-counselling__block">
             <p className="ua-cp-counselling__scheduled-time">{formatWhen(scheduledSession.scheduledAt)}</p>
-            {scheduledSession.zoomJoinUrl || scheduledSession.meetingLink ? (
-              <a
-                className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
-                href={scheduledSession.zoomStartUrl || scheduledSession.zoomJoinUrl || scheduledSession.meetingLink}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open meeting
-              </a>
-            ) : null}
+            {renderMeetingLinkControls(scheduledSession)}
+            {renderClientReminderControls(scheduledSession)}
             {canEdit || canDelete ? (
               <div className="ua-cp-counselling__actions">
                 {canEdit ? (
@@ -695,11 +1041,8 @@ export function CounsellingSection({ user, onToast }) {
             <div className="ua-cp-counselling__block">
               <h3>Scheduled</h3>
               <p className="ua-cp-counselling__scheduled-time">{formatWhen(activeTrack.scheduledAt)}</p>
-              {activeTrack.zoomJoinUrl || activeTrack.meetingLink ? (
-                <a className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm" href={activeTrack.zoomStartUrl || activeTrack.zoomJoinUrl || activeTrack.meetingLink} target="_blank" rel="noreferrer">
-                  Open meeting
-                </a>
-              ) : null}
+              {renderMeetingLinkControls(activeTrack)}
+              {renderClientReminderControls(activeTrack)}
               {canEdit || canDelete ? (
                 <div className="ua-cp-counselling__actions">
                   {canEdit ? (

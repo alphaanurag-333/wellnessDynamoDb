@@ -464,12 +464,11 @@ function sameItems(a = [], b = []) {
 
 function coachOrderHasLocalEdits(order) {
   if (order.saved) return false;
+  // placedOn / expectedDelivery are pre-filled on draft create — dates alone must not block realtime sync
   return (
     (order.items?.length ?? 0) > 0
-    || String(order.placedOn || "").trim()
     || String(order.vendor || "").trim()
     || String(order.tracking || "").trim()
-    || String(order.expectedDelivery || "").trim()
     || String(order.billName || "").trim()
   );
 }
@@ -487,14 +486,17 @@ function fulfilmentOrderToHistoryRow(recId, order) {
     || orderItems.reduce((sum, item) => sum + (Number(item.price) || 0) * item.qty, 0);
   const items = orderItems.map((item) => `${item.name} × ${item.qty}`).join(" · ");
   const billName = order.billName || order.billFileName || "";
+  const billPdfUrl = String(order.billPdfUrl || "").trim();
   return {
     id: `${recId}-${order.id}`,
     date: formatLongDate(order.placedOn) || "—",
     items: items || "Nutritions",
     type: order.vendor ? `Coach delivery · ${order.vendor}` : "Coach delivery",
     amount,
-    status: billName || order.billPdfUrl ? "Bill uploaded" : "Order logged",
-    tone: billName || order.billPdfUrl ? "purple" : "green",
+    status: billName || billPdfUrl ? "Bill uploaded" : "Order logged",
+    tone: billName || billPdfUrl ? "purple" : "green",
+    billPdfUrl,
+    billName,
   };
 }
 
@@ -526,9 +528,10 @@ function recommendationSummary(rec) {
 function recommendationToHistoryRow(rec) {
   const items = (rec.items || []).map((item) => `${item.name} × ${item.qty}`).join(" · ");
   const selfBilling = rec.deliveryOption === "self_billing";
+  const billPdfUrl = String(rec.billPdfUrl || "").trim();
   let status = "Recommended";
   let tone = "green";
-  if (selfBilling && rec.billUploadedAt) {
+  if (selfBilling && (rec.billUploadedAt || billPdfUrl)) {
     status = "Bill uploaded";
     tone = "purple";
   } else if (selfBilling) {
@@ -546,6 +549,7 @@ function recommendationToHistoryRow(rec) {
     amount: rec.billingTotal || 0,
     status,
     tone,
+    billPdfUrl: selfBilling ? billPdfUrl : "",
   };
 }
 
@@ -909,20 +913,29 @@ function CoachOrderCard({
 
       <div className="ua-cp-nut-order-card__bill">
         <div>
-          <strong>{order.billName || "No purchase bill uploaded"}</strong>
+          <strong>{order.billName || order.billPdfUrl ? (order.billName || "Purchase bill uploaded") : "No purchase bill uploaded"}</strong>
           <span>Upload the vendor invoice or payment receipt (PDF or image)</span>
-          {order.billPdfUrl ? (
-            <a href={order.billPdfUrl} target="_blank" rel="noreferrer">Open uploaded bill</a>
-          ) : null}
         </div>
-        <button
-          type="button"
-          className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
-          disabled={disabled}
-          onClick={onOpenBill}
-        >
-          {order.billName ? "Replace bill" : "Upload bill"}
-        </button>
+        <div className="ua-cp-nut-order-card__bill-actions">
+          {order.billPdfUrl ? (
+            <a
+              className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
+              href={order.billPdfUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Review bill
+            </a>
+          ) : null}
+          <button
+            type="button"
+            className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
+            disabled={disabled}
+            onClick={onOpenBill}
+          >
+            {order.billName || order.billPdfUrl ? "Replace bill" : "Upload bill"}
+          </button>
+        </div>
       </div>
 
       <div className="ua-cp-nut-order-card__foot">
@@ -1250,10 +1263,12 @@ export function NutritionsSection({ user, onToast }) {
 
   useEffect(() => {
     dirtyRef.current = dirty;
+    // Clear stale edit latch after render when nothing is dirty (e.g. empty draft / + Add order).
+    // Include coachOrders/selected so latch cannot stick when dirty never flips true→false.
     if (!dirty && !composingNewRef.current) {
       localNutritionFormEditRef.current = false;
     }
-  }, [dirty]);
+  }, [dirty, coachOrders, selected, composingNewRecommendation]);
 
   useEffect(() => {
     composingNewRef.current = composingNewRecommendation;
@@ -1506,7 +1521,12 @@ export function NutritionsSection({ user, onToast }) {
       });
       if (result?.recommendation) setRecommended(result.recommendation);
       localNutritionFormEditRef.current = false;
-      setCoachOrders([]);
+      setCoachOrders((prev) => {
+        const remaining = prev
+          .filter((row) => row.id !== id)
+          .map((row, index) => ({ ...row, number: index + 1, saved: false }));
+        return resolveCoachDraftOrders(result?.recommendation || recommended, remaining);
+      });
       onToast("Order log saved & synced to user app");
     } catch (err) {
       onToast?.(err?.message || "Could not save order log");
@@ -1559,7 +1579,12 @@ export function NutritionsSection({ user, onToast }) {
       );
       if (result?.recommendation) setRecommended(result.recommendation);
       localNutritionFormEditRef.current = false;
-      setCoachOrders([]);
+      setCoachOrders((prev) => {
+        const remaining = prev
+          .filter((row) => row.id !== orderId)
+          .map((row, index) => ({ ...row, number: index + 1, saved: false }));
+        return resolveCoachDraftOrders(result?.recommendation || recommended, remaining);
+      });
       onToast("Bill uploaded & synced to user app");
     } catch (err) {
       onToast?.(err?.message || "Could not upload bill");
@@ -2157,7 +2182,19 @@ export function NutritionsSection({ user, onToast }) {
                   <div style={{fontWeight:'600',color:"rgb(90, 107, 133)"}}>{o.date}</div>
                   <div><div>{o.items}</div><div className="ua-cp-order-table__sub">{o.type}</div></div>
                   <div style={{fontWeight:'bold'}}>Rs. {o.amount.toLocaleString("en-IN")}</div>
-                  <div><span className={`ua-cp-order-status ua-cp-order-status--${o.tone}`}>{o.status}</span></div>
+                  <div className="ua-cp-order-table__status">
+                    <span className={`ua-cp-order-status ua-cp-order-status--${o.tone}`}>{o.status}</span>
+                    {o.billPdfUrl ? (
+                      <a
+                        className="ua-cp-order-table__review"
+                        href={o.billPdfUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Review bill
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
               )) : (
                 <div className="ua-cp-order-table__row">

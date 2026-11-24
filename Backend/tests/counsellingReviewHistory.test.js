@@ -129,7 +129,7 @@ describe("counselling review history", () => {
     assert.equal(pending.initiatedByRole, "client");
   });
 
-  it("uses Admin, Coach, and AWC labels from prescription author roles", () => {
+  it("uses Admin, Coach, AWC, and Trainee labels from prescription author roles", () => {
     const base = {
       date: "2026-09-01",
       reviewStatus: "active",
@@ -162,5 +162,21 @@ describe("counselling review history", () => {
     });
     assert.equal(awcHistory.reviews[0].initiatedBy, "AWC");
     assert.equal(awcHistory.reviews[0].initiatedByRole, "assistant_wellness_coach");
+
+    const traineeHistory = buildUserCounsellingReviewHistory({
+      assignments: [
+        {
+          id: "rx-trainee",
+          ...base,
+          authorRole: "trainee",
+          createdByRole: "trainee",
+        },
+      ],
+      meetings: [],
+      tracks: [],
+      initiatorContext,
+    });
+    assert.equal(traineeHistory.reviews[0].initiatedBy, "Trainee");
+    assert.equal(traineeHistory.reviews[0].initiatedByRole, "trainee");
   });
 });

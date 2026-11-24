@@ -164,6 +164,8 @@ const {
   acceptCoachHealConsultancyRequestController,
   rejectCoachHealConsultancyRequestController,
   rejectCoachHealConsultancyIntakeController,
+  scheduleCoachHealConsultancyClientReminderController,
+  clearCoachHealConsultancyClientReminderController,
 } = require("../../controllers/adminController/healConsultancyTrackController");
 const {
   getStaffUserProtocolSettingsController,
@@ -500,6 +502,16 @@ router.post("/:userId/heal-consultancy-tracks/:trackId/accept-request", tracksWr
 router.post("/:userId/heal-consultancy-tracks/:trackId/reject-request", tracksWrite, rejectCoachHealConsultancyRequestController);
 router.post("/:userId/heal-consultancy-tracks/:trackId/reject-intake", tracksWrite, rejectCoachHealConsultancyIntakeController);
 router.patch("/:userId/heal-consultancy-tracks/:trackId", tracksWrite, updateCoachHealConsultancyTrackController);
+router.patch(
+  "/:userId/heal-consultancy-tracks/:trackId/schedule-client-reminder",
+  tracksWrite,
+  scheduleCoachHealConsultancyClientReminderController,
+);
+router.delete(
+  "/:userId/heal-consultancy-tracks/:trackId/client-reminder",
+  tracksWrite,
+  clearCoachHealConsultancyClientReminderController,
+);
 router.delete("/:userId/heal-consultancy-tracks/:trackId", requireAdmin, deleteCoachHealConsultancyTrackController);
 
 router.get("/:id", staff("console.cl.view", { admin: "users.view", coach: "nav.my-users" }), getHealUserForStaffController);

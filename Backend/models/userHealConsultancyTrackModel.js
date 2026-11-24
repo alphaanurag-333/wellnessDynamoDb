@@ -1,5 +1,11 @@
 const { v4: uuidv4 } = require("uuid");
-const { PutCommand, GetCommand, UpdateCommand, DeleteCommand } = require("@aws-sdk/lib-dynamodb");
+const {
+  PutCommand,
+  GetCommand,
+  UpdateCommand,
+  DeleteCommand,
+  ScanCommand,
+} = require("@aws-sdk/lib-dynamodb");
 const { docClient } = require("../config/db");
 const { queryPartition } = require("../utils/dynamoList");
 const { enrichOffer, listPeriodCatalog } = require("../utils/counsellingPeriodHelpers");
@@ -9,6 +15,7 @@ const {
 } = require("../utils/requestedSlotsHelpers");
 
 const TABLE = "UserHealConsultancyTrack";
+const MAX_REMINDER_MESSAGE_LENGTH = 280;
 
 const TRACK_STATUSES = new Set([
   "requested",
@@ -128,6 +135,16 @@ function buildHealConsultancyTrackItem(input, { id, now }) {
     zoomStartUrl: input.zoomStartUrl ? String(input.zoomStartUrl) : null,
     confirmedAt: input.confirmedAt ? String(input.confirmedAt) : null,
     durationMinutes: Number(input.durationMinutes) || null,
+    clientReminderAt: input.clientReminderAt ? String(input.clientReminderAt) : null,
+    clientReminderMessage: normalizeOptionalText(
+      input.clientReminderMessage,
+      MAX_REMINDER_MESSAGE_LENGTH,
+    ),
+    clientReminderOffsetMinutes:
+      input.clientReminderOffsetMinutes != null && Number.isFinite(Number(input.clientReminderOffsetMinutes))
+        ? Math.max(1, Math.round(Number(input.clientReminderOffsetMinutes)))
+        : null,
+    clientReminderSentAt: input.clientReminderSentAt ? String(input.clientReminderSentAt) : null,
     statusUpdatedByRole: input.statusUpdatedByRole ? String(input.statusUpdatedByRole) : null,
     statusUpdatedById: input.statusUpdatedById ? String(input.statusUpdatedById) : null,
     initiatedByRole: normalizeInitiatedByRole(input.initiatedByRole),
@@ -285,12 +302,47 @@ async function deleteHealConsultancyTrack(id) {
   );
 }
 
+/**
+ * Scheduled counselling sessions whose coach-set client reminder is due.
+ * Uses a filtered scan (low volume of active scheduled tracks).
+ */
+async function listDueCounsellingClientReminders({ now = new Date().toISOString() } = {}) {
+  const dueAt = String(now || new Date().toISOString());
+  const items = [];
+  let ExclusiveStartKey;
+
+  do {
+    const { Items = [], LastEvaluatedKey } = await docClient.send(
+      new ScanCommand({
+        TableName: TABLE,
+        ExclusiveStartKey,
+        FilterExpression:
+          "#status = :scheduled AND attribute_type(clientReminderAt, :str) AND clientReminderAt <= :dueAt AND (attribute_not_exists(clientReminderSentAt) OR attribute_type(clientReminderSentAt, :nullType))",
+        ExpressionAttributeNames: {
+          "#status": "status",
+        },
+        ExpressionAttributeValues: {
+          ":scheduled": "scheduled",
+          ":str": "S",
+          ":dueAt": dueAt,
+          ":nullType": "NULL",
+        },
+      }),
+    );
+    items.push(...Items);
+    ExclusiveStartKey = LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+
+  return items;
+}
+
 module.exports = {
   TABLE,
   TRACK_STATUSES,
   ACTIVE_TRACK_STATUSES,
   MAX_CONCERN_LENGTH,
   MAX_NOTES_LENGTH,
+  MAX_REMINDER_MESSAGE_LENGTH,
   normalizeTrackStatus,
   normalizeInitiatedByRole,
   isActiveTrackStatus,
@@ -304,6 +356,7 @@ module.exports = {
   findScheduledHealConsultancyTrackByUserId,
   updateHealConsultancyTrack,
   deleteHealConsultancyTrack,
+  listDueCounsellingClientReminders,
   resolveRequestedSlots,
   mirrorRequestedSlots,
 };

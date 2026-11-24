@@ -16253,11 +16253,29 @@
 .updated-admin .ua-cp-order-table__head,
 .updated-admin .ua-cp-order-table__row {
   display: grid;
-  grid-template-columns: 110px 1fr 90px 120px;
+  grid-template-columns: 110px 1fr 90px 150px;
   gap: 10px;
   padding: 10px 0;
   align-items: center;
   font-size: 12.5px;
+}
+
+.updated-admin .ua-cp-order-table__status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.updated-admin .ua-cp-order-table__review {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5e6ad2;
+  text-decoration: none;
+}
+
+.updated-admin .ua-cp-order-table__review:hover {
+  text-decoration: underline;
 }
 
 .updated-admin .ua-cp-order-table__head {
@@ -17123,6 +17141,13 @@
   border-radius: 10px;
   margin-bottom: 12px;
   min-width: 0;
+}
+
+.updated-admin .ua-cp-nut-order-card__bill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 .updated-admin .ua-cp-nut-order-card__bill strong {

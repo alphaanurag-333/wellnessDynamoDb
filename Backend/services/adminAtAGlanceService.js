@@ -145,7 +145,13 @@ function buildMetabolicSnapshot({ user, bodyMeasurement, dashboard, metabolicLog
   const tdee = derived?.tdee ?? dashboard?.tdee?.current?.value ?? null;
   const bodyFat = derived?.bodyFatPercent ?? dashboard?.bodyFat?.current?.bodyFatPercent ?? null;
   const leanMass = derived?.leanMuscleMassPercent ?? dashboard?.bodyFat?.current?.leanMuscleMassPercent ?? null;
-  const visceral = derived?.estimatedVisceralFat ?? null;
+  // Body Analytics "Visceral fat" = LIH/Samouda VAT area (cm²), not WHtR estimated %.
+  // Prefer latest body-measurement derivation (same as Body Analytics monthly column),
+  // then metabolic dashboard / logs for the same field.
+  const visceral =
+    derived?.visceralFatPercent ??
+    dashboard?.visceralFat?.current?.visceralFatPercent ??
+    latestLogWithField(metabolicLogs, "visceralFatPercent");
 
   return [
     {
@@ -650,4 +656,6 @@ async function buildAtAGlanceForUser(userId) {
 
 module.exports = {
   buildAtAGlanceForUser,
+  // Exported for unit tests (Visceral cm² must match Body Analytics).
+  buildMetabolicSnapshot,
 };

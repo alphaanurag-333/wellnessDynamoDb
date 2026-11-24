@@ -273,6 +273,18 @@ module.exports = {
   ),
   dailyReflectionBedtimeCronEnabled: process.env.DAILY_REFLECTION_BEDTIME_CRON_ENABLED !== "false",
 
+  /** Counselling: coach-scheduled client reminder push before confirmed meeting. */
+  counsellingMeetingReminderCronTimezone: str(
+    "COUNSELLING_MEETING_REMINDER_CRON_TIMEZONE",
+    "Asia/Kolkata"
+  ),
+  counsellingMeetingReminderCronSchedule: str(
+    "COUNSELLING_MEETING_REMINDER_CRON_SCHEDULE",
+    "* * * * *"
+  ),
+  counsellingMeetingReminderCronEnabled:
+    process.env.COUNSELLING_MEETING_REMINDER_CRON_ENABLED !== "false",
+
   accountDualRead: process.env.ACCOUNT_DUAL_READ !== "false",
   accountDualWrite: bool("ACCOUNT_DUAL_WRITE"),
   accountAuthEnabled: bool("ACCOUNT_AUTH_ENABLED"),

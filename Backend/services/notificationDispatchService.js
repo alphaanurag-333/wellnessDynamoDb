@@ -59,6 +59,7 @@ const FCM_TYPE_BY_KIND = {
   counselling_period_selected: "counselling_period_selected_notification",
   counselling_time_requested: "counselling_time_requested_notification",
   counselling_scheduled: "counselling_scheduled_notification",
+  counselling_meeting_reminder: "counselling_meeting_reminder_notification",
   counselling_cancelled: "counselling_cancelled_notification",
   counselling_request_declined: "counselling_request_declined_notification",
   program_checkout_triggered: "program_checkout_triggered_notification",
@@ -1341,6 +1342,40 @@ async function dispatchCounsellingScheduledNotification({ userId, trackId }) {
   return notification;
 }
 
+async function dispatchCounsellingMeetingReminderNotification({
+  userId,
+  trackId,
+  message = null,
+  scheduledAt = null,
+}) {
+  const when = scheduledAt
+    ? new Date(scheduledAt).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
+  const body =
+    String(message || "").trim() ||
+    (when
+      ? `Reminder: your counselling session is at ${when}. Please join on time.`
+      : "Reminder: your counselling session starts soon. Please join on time.");
+
+  const notification = await createTargetedNotification({
+    userId,
+    kind: "counselling_meeting_reminder",
+    message: body,
+    referenceId: trackId ? String(trackId) : null,
+    referenceType: "heal_consultancy_track",
+    title: "Counselling reminder",
+  });
+  const push = await deliverTargetedPush(userId, notification);
+  return { notification, push };
+}
+
 async function dispatchCounsellingCancelledNotification({ userId, trackId }) {
   const notification = await createTargetedNotification({
     userId,
@@ -1459,6 +1494,7 @@ module.exports = {
   dispatchCounsellingPeriodsOfferedNotificationAsync,
   dispatchCounsellingScheduledNotification,
   dispatchCounsellingScheduledNotificationAsync,
+  dispatchCounsellingMeetingReminderNotification,
   dispatchCounsellingCancelledNotification,
   dispatchCounsellingCancelledNotificationAsync,
   dispatchCounsellingRequestDeclinedNotification,

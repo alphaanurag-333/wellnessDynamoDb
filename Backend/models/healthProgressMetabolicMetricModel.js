@@ -90,6 +90,11 @@ async function upsertMetabolicMetricLog(input) {
       now,
       createdAt: existing.createdAt,
     });
+    // Same-day upserts often omit thighCm (mobile onboarding sync). Do not wipe
+    // previously stored Samouda VAT cm² (stored as visceralFatPercent).
+    if (item.visceralFatPercent == null && existing.visceralFatPercent != null) {
+      item.visceralFatPercent = existing.visceralFatPercent;
+    }
     await docClient.send(
       new PutCommand({
         TableName: TABLE,

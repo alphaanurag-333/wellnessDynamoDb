@@ -54,12 +54,14 @@ export function mergeMeetingsWithOrphanTracks(meetings, tracks) {
       if (stored === "client" || stored === "user") return "client";
       if (stored === "assistant_wellness_coach") return "assistant_wellness_coach";
       if (stored === "admin") return "admin";
+      if (stored === "trainee") return "trainee";
       if (stored === "coach" || stored === "staff" || stored === "wellness_coach") return "coach";
 
       const updatedBy = String(track?.statusUpdatedByRole || "").toLowerCase();
       if (updatedBy === "assistant_wellness_coach") return "assistant_wellness_coach";
       if (updatedBy === "admin") return "admin";
-      if (updatedBy === "wellness_coach" || updatedBy === "trainee") return "coach";
+      if (updatedBy === "trainee") return "trainee";
+      if (updatedBy === "wellness_coach") return "coach";
 
       const assignedType = String(track?.assignedCoachType || "").toLowerCase();
       if (assignedType === "assistant_wellness_coach") return "assistant_wellness_coach";
@@ -106,19 +108,16 @@ export function reviewScheduleByLabel(meeting) {
   if (role === "client" || role === "user") return "Client";
   if (role === "assistant_wellness_coach") return "AWC";
   if (role === "admin") return "Admin";
+  if (role === "trainee") return "Trainee";
+  if (role === "coach" || role === "wellness_coach" || role === "staff") return "Coach";
 
   const authorRole = String(meeting?.authorRole || meeting?.createdByRole || "").toLowerCase();
   if (authorRole === "assistant_wellness_coach") return "AWC";
   if (authorRole === "admin") return "Admin";
+  if (authorRole === "trainee") return "Trainee";
   if (authorRole === "client" || authorRole === "user") return "Client";
-
   if (
-    role === "coach"
-    || role === "wellness_coach"
-    || role === "trainee"
-    || role === "staff"
-    || authorRole === "wellness_coach"
-    || authorRole === "trainee"
+    authorRole === "wellness_coach"
     || authorRole === "coach"
     || authorRole === "staff"
   ) {
