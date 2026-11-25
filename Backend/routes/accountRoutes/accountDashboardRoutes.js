@@ -5,6 +5,7 @@ const {
   getStaffDashboardStatistics,
   getStaffDashboardLeaderboard,
   listStaffDashboardPayments,
+  sendCommunityBroadcastController,
   sendTeamRemindersController,
   sendTeamWhatsAppRemindersController,
   proxyDashboardMedia,
@@ -66,6 +67,13 @@ router.get(
   protectAccount,
   dashboardViewAuth,
   proxyDashboardMedia
+);
+
+router.post(
+  "/community-broadcast",
+  protectAccount,
+  dashboardViewAuth,
+  sendCommunityBroadcastController
 );
 
 router.post(

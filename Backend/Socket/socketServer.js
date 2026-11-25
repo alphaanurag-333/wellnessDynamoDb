@@ -6,11 +6,45 @@ const { clientRoom } = require("../services/clientProfileRealtime");
 const socketAuth = require("./resolveSocketAuthFromToken");
 const clientProfileRooms = require("./clientProfileRooms");
 
+function isPrivateLanHostname(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return (
+    host === "localhost"
+    || host === "127.0.0.1"
+    || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)
+  );
+}
+
+/**
+ * Allow listed Admin origins, plus private LAN / loopback tabs
+ * (e.g. http://192.168.1.59:5174) so local Wi‑Fi testing is not blocked by CORS.
+ * @returns {true|"*"|string[]|(origin: string|undefined, cb: Function) => void}
+ */
 function parseCorsOrigins() {
   const raw = config.socketCorsOrigins;
   if (!raw) return true;
   if (raw === "*") return "*";
-  return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  const allowlist = raw.split(",").map((s) => s.trim()).filter(Boolean);
+
+  return (origin, callback) => {
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+    if (allowlist.includes(origin)) {
+      callback(null, true);
+      return;
+    }
+    try {
+      if (isPrivateLanHostname(new URL(origin).hostname)) {
+        callback(null, true);
+        return;
+      }
+    } catch {
+      /* invalid Origin */
+    }
+    callback(null, false);
+  };
 }
 
 /**
@@ -173,4 +207,6 @@ module.exports = {
   attachClientProfileSocket,
   handshakeToken,
   toHandshakeRejection,
+  parseCorsOrigins,
+  isPrivateLanHostname,
 };

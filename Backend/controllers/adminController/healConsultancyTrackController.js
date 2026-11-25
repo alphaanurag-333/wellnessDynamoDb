@@ -1,6 +1,11 @@
 const AppError = require("../../utils/AppError");
 const { asyncHandler } = require("../../utils/asyncHandler");
-const { assertStaffCanMutate, resolveStaffActor, getStaffScopeCoachId } = require("../staffAccess");
+const {
+  assertStaffCanMutate,
+  resolveStaffActor,
+  getStaffScopeCoachId,
+  listStaffClientIdSet,
+} = require("../staffAccess");
 const { getUserById } = require("../../models/userModel");
 const {
   createHealConsultancyTrack,
@@ -82,13 +87,20 @@ async function withCounsellingTrackUserNames(tracks) {
 exports.listStaffCalendarHealConsultancyTracksController = asyncHandler(async (req, res) => {
   resolveStaffActor(req);
   const coachId = getStaffScopeCoachId(req) || resolveStaffActor(req).id;
-  const data = await listHealConsultancyTracksByParentCoachId(coachId, {
-    page: req.query.page,
-    limit: req.query.limit || 200,
+  const [data, rosterUserIds] = await Promise.all([
+    listHealConsultancyTracksByParentCoachId(coachId, {
+      page: req.query.page,
+      limit: req.query.limit || 200,
+    }),
+    listStaffClientIdSet(req),
+  ]);
+  const items = (data.items || []).filter((track) => {
+    if (!CALENDAR_TRACK_STATUSES.has(String(track.status || "").toLowerCase())) return false;
+    // Roster intersection: hide clients that no longer belong to this staff scope
+    // (reassigned / other coach), even if track.parentCoachId is stale.
+    if (!rosterUserIds) return true;
+    return rosterUserIds.has(String(track.userId || "").trim());
   });
-  const items = (data.items || []).filter((track) =>
-    CALENDAR_TRACK_STATUSES.has(String(track.status || "").toLowerCase()),
-  );
   return res.status(200).json({
     status: true,
     message: "Calendar counselling sessions fetched",

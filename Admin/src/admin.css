@@ -12478,6 +12478,7 @@
   justify-content: flex-end;
   flex-direction: row;
   align-items: center;
+  gap: 14px;
 }
 
 .updated-admin .ua-cp-mini-card,
@@ -13732,11 +13733,6 @@
 
 .updated-admin .ua-cp-comms__bar--reminders {
   grid-template-columns: minmax(96px, auto) minmax(0, 1fr) 124px auto auto auto;
-  gap: 8px;
-}
-
-.updated-admin .ua-cp-comms__bar--send-now {
-  grid-template-columns: minmax(112px, auto) minmax(0, 1fr) auto;
   gap: 8px;
 }
 
@@ -65747,14 +65743,6 @@ scrollbar-width: thin;
 
   .updated-admin .ua-cp-comms__bar--reminders .ua-cp-comms__input--reminder {
     grid-column: 1 / -1;
-  }
-
-  .updated-admin .ua-cp-comms__bar--send-now {
-    grid-template-columns: 1fr;
-  }
-
-  .updated-admin .ua-cp-comms__bar--send-now .ua-cp-comms__action {
-    width: 100%;
   }
 
   .updated-admin .ua-cp-comms__bar .ua-cp-reminder-time,

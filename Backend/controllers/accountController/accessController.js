@@ -959,6 +959,9 @@ exports.listAccessMembers = asyncHandler(async (req, res) => {
   const parentAccountIdFilter = String(
     req.query.parentAccountId || req.query.parent || ""
   ).trim();
+  const lite =
+    String(req.query.lite || "").trim() === "1" ||
+    String(req.query.lite || "").trim().toLowerCase() === "true";
   if (!consoleRoleIdFilter && isConsoleRoleId(roleFilter)) {
     consoleRoleIdFilter = roleFilter;
     roleFilter = "";
@@ -1127,50 +1130,55 @@ exports.listAccessMembers = asyncHandler(async (req, res) => {
       getMembership(pub, primaryAccountRole)?.parentAccountId ||
       null;
 
-    try {
-      if (primaryAccountRole === "wellness_coach") {
-        const clients = await listUsersByParentCoachId(pub.id, { page: 1, limit: 1, scope: "all" });
-        clientCount = clients.pagination?.total || 0;
-        const children = await listAssistantsForCoach(pub.id);
-        awcCount = children.total;
-        traineeCount = await countTraineesForAccount(pub.id, primaryAccountRole, children.accounts);
-        meta = `${formatCountLabel(clientCount, "client", "clients")} · ${formatCountLabel(awcCount, "AWC", "AWCs")} · ${formatCountLabel(traineeCount, "trainee", "trainees")}`;
-      } else if (
-        primaryAccountRole === "assistant_wellness_coach" ||
-        primaryAccountRole === "trainee"
-      ) {
-        if (primaryAccountRole === "assistant_wellness_coach") {
-          traineeCount = await countTraineesForAccount(pub.id, primaryAccountRole);
-          if (parentAccountId) {
-            const assigned = await loadAssistantClientStats(pub.id, parentAccountId);
-            clientCount = assigned.clientCount;
-          }
-        }
-        const parentId = parentAccountId;
-        if (parentId) {
-          const parent = await getAccountById(parentId);
-          parentName = parent?.name || null;
+    // lite=1: skip N+1 client/AWC/trainee counts + referral ensure (dashboard remind/roster).
+    if (!lite) {
+      try {
+        if (primaryAccountRole === "wellness_coach") {
+          const clients = await listUsersByParentCoachId(pub.id, { page: 1, limit: 1, scope: "all" });
+          clientCount = clients.pagination?.total || 0;
+          const children = await listAssistantsForCoach(pub.id);
+          awcCount = children.total;
+          traineeCount = await countTraineesForAccount(pub.id, primaryAccountRole, children.accounts);
+          meta = `${formatCountLabel(clientCount, "client", "clients")} · ${formatCountLabel(awcCount, "AWC", "AWCs")} · ${formatCountLabel(traineeCount, "trainee", "trainees")}`;
+        } else if (
+          primaryAccountRole === "assistant_wellness_coach" ||
+          primaryAccountRole === "trainee"
+        ) {
           if (primaryAccountRole === "assistant_wellness_coach") {
-            meta = [
-              parentName ? `under ${parentName}` : "Assistant",
-              formatCountLabel(clientCount || 0, "client", "clients"),
-              formatCountLabel(traineeCount || 0, "trainee", "trainees"),
-            ].join(" · ");
-          } else {
-            meta = parentName
-              ? `under ${parentName}`
-              : "Trainee";
+            traineeCount = await countTraineesForAccount(pub.id, primaryAccountRole);
+            if (parentAccountId) {
+              const assigned = await loadAssistantClientStats(pub.id, parentAccountId);
+              clientCount = assigned.clientCount;
+            }
           }
+          const parentId = parentAccountId;
+          if (parentId) {
+            const parent = await getAccountById(parentId);
+            parentName = parent?.name || null;
+            if (primaryAccountRole === "assistant_wellness_coach") {
+              meta = [
+                parentName ? `under ${parentName}` : "Assistant",
+                formatCountLabel(clientCount || 0, "client", "clients"),
+                formatCountLabel(traineeCount || 0, "trainee", "trainees"),
+              ].join(" · ");
+            } else {
+              meta = parentName
+                ? `under ${parentName}`
+                : "Trainee";
+            }
+          }
+        } else if (primaryAccountRole === "support") {
+          meta = pub.designation || "Support";
         }
-      } else if (primaryAccountRole === "support") {
-        meta = pub.designation || "Support";
+      } catch {
+        /* keep fallback meta */
       }
-    } catch {
-      /* keep fallback meta */
+    } else if (primaryAccountRole === "support") {
+      meta = pub.designation || "Support";
     }
 
     let referralCode = pub.referralCode || null;
-    if (!referralCode && REFERRAL_STAFF_ROLES.has(primaryAccountRole)) {
+    if (!lite && !referralCode && REFERRAL_STAFF_ROLES.has(primaryAccountRole)) {
       try {
         referralCode = await ensureEntityReferralCode({
           tableName: "Account",

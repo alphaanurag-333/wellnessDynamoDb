@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchDashboardLeaderboard, fetchDashboardMediaBlob, fetchDashboardPayments, recentLeaderboardMonthOptions } from "../api/dashboardApi.js";
+import { createCommunityBroadcast } from "../api/notificationsApi.js";
 import { pushOnboardingReminder } from "../api/onboardingApi.js";
 import { fetchTeamMembers, sendTeamReminder, sendTeamWhatsAppReminder } from "../api/teamsApi.js";
 import { useViewAs } from "../context/ViewAsContext.jsx";
@@ -1072,6 +1073,7 @@ export function AdminDashboard({
   const [broadcast, setBroadcast] = useState("");
   const [broadcastMeta, setBroadcastMeta] = useState("No broadcasts sent yet");
   const [broadcastModalOpen, setBroadcastModalOpen] = useState(false);
+  const [broadcastBusy, setBroadcastBusy] = useState(false);
   const [champMonth, setChampMonth] = useState(() => recentLeaderboardMonthOptions()[0]?.value || "");
   const [selectedFyStartYear, setSelectedFyStartYear] = useState(null);
   const [selectedMonthKey, setSelectedMonthKey] = useState(null);
@@ -1302,16 +1304,33 @@ export function AdminDashboard({
     openBroadcastReview();
   }
 
-  function confirmBroadcast() {
+  async function confirmBroadcast() {
     const msg = broadcast.trim();
     if (!msg) {
       onToast("Enter a message to broadcast");
       return;
     }
-    setBroadcast("");
-    setBroadcastModalOpen(false);
-    setBroadcastMeta("Last sent just now");
-    onToast("Broadcast sent to all users");
+    if (broadcastBusy) return;
+    setBroadcastBusy(true);
+    try {
+      const data = await createCommunityBroadcast({ message: msg });
+      setBroadcast("");
+      setBroadcastModalOpen(false);
+      const delivered = Number(data?.push?.successCount) || 0;
+      const recipients = Number(data?.recipientCount) || 0;
+      setBroadcastMeta(
+        delivered > 0
+          ? `Last push: ${delivered} device${delivered === 1 ? "" : "s"} · ${recipients} client${recipients === 1 ? "" : "s"}`
+          : recipients
+            ? `Saved for ${recipients} client${recipients === 1 ? "" : "s"} · no active devices`
+            : "No broadcasts sent yet",
+      );
+      onToast(data?.message || "Broadcast sent");
+    } catch (err) {
+      onToast(err?.message || "Failed to send broadcast");
+    } finally {
+      setBroadcastBusy(false);
+    }
   }
 
   function goUsers(filters = {}) {
@@ -1448,7 +1467,7 @@ export function AdminDashboard({
     return status !== "inactive" && status !== "deleted";
   }
 
-  async function openRemindAll(team) {
+  async function openRemindAll(team, preloadedRows) {
     const consoleRoleId = team?.consoleRoleId;
     const roleId = team?.roleId;
     const staff = TEAM_STAFF[roleId];
@@ -1457,6 +1476,31 @@ export function AdminDashboard({
     const rosterTitle = staff?.rosterTitle || team?.label || "Team";
 
     const remindKey = String(consoleRoleId || roleId || team?.label || "team");
+    const seeded = Array.isArray(preloadedRows)
+      ? preloadedRows
+          .map((row) => ({
+            id: row?.id,
+            name: row?.name || "Team member",
+            status: row?.status || "active",
+          }))
+          .filter((row) => row.id && isActiveTeamMember(row))
+      : null;
+
+    if (seeded?.length) {
+      openTeamRemind({
+        kind: "team",
+        remindKey,
+        title,
+        subtitle: remindSubtitle(rosterTitle, seeded.length),
+        recipients: seeded.map((row) => row.name),
+        accountIds: seeded.map((row) => row.id),
+        defaultMessage,
+        recipientsLoading: false,
+        consoleRoleId,
+      });
+      return;
+    }
+
     openTeamRemind({
       kind: "team",
       remindKey,
@@ -1475,6 +1519,7 @@ export function AdminDashboard({
         roleKey: !consoleRoleId ? roleId : undefined,
         page: 1,
         limit: 200,
+        lite: true,
       });
       const members = (data?.members || []).filter(isActiveTeamMember);
       setRemindModal((prev) => {
@@ -1517,6 +1562,7 @@ export function AdminDashboard({
         roleKey: !consoleRoleId ? roleId : undefined,
         page: 1,
         limit: 200,
+        lite: true,
       });
       const members = (data?.members || []).filter(isActiveTeamMember);
       setRosterModal((prev) => {
@@ -2226,9 +2272,15 @@ export function AdminDashboard({
               placeholder="Broadcast to everyone…"
               value={broadcast}
               onChange={(e) => setBroadcast(e.target.value)}
+              disabled={broadcastBusy}
             />
-            <button type="button" className="community-card__send" onClick={handleBroadcastClick}>
-              Send broadcast
+            <button
+              type="button"
+              className="community-card__send"
+              onClick={handleBroadcastClick}
+              disabled={broadcastBusy}
+            >
+              {broadcastBusy ? "Sending…" : "Send broadcast"}
             </button>
             <div className="community-card__meta">{broadcastMeta}</div>
           </div>
@@ -2719,7 +2771,11 @@ export function AdminDashboard({
         loading={Boolean(rosterModal?.loading)}
         onClose={() => setRosterModal(null)}
         onRemindAll={() => {
-          if (rosterModal?.team) openRemindAll(rosterModal.team);
+          if (!rosterModal?.team) return;
+          openRemindAll(
+            rosterModal.team,
+            rosterModal.loading ? undefined : rosterModal.rows,
+          );
         }}
         onRemindOne={openRosterRemindOne}
       />
@@ -2748,8 +2804,11 @@ export function AdminDashboard({
       <CommunityBroadcastModal
         open={broadcastModalOpen}
         message={broadcast}
+        busy={broadcastBusy}
         onMessageChange={setBroadcast}
-        onClose={() => setBroadcastModalOpen(false)}
+        onClose={() => {
+          if (!broadcastBusy) setBroadcastModalOpen(false);
+        }}
         onSend={confirmBroadcast}
       />
 

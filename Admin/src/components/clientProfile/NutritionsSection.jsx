@@ -374,14 +374,6 @@ function formatDateRange(startDate, endDate) {
   return start || end || "";
 }
 
-function packUtilizationFraction(packSize, totalPerDay, durationDays) {
-  const size = Number(packSize) || 0;
-  const perDay = Number(totalPerDay) || 0;
-  const days = Number(durationDays) || 0;
-  if (size <= 0 || perDay <= 0 || days <= 0) return 1;
-  return Math.min(1, (perDay * days) / size);
-}
-
 function roundProgressPercent(value) {
   return Math.min(100, Math.max(0, Math.round(Number(value) * 100) / 100));
 }
@@ -421,23 +413,8 @@ function resolveDosageSchedule(dosage) {
     }
   }
 
-  let progressPercent = Number(dosage?.progressPercent) || 0;
-  if (durationDays > 0 && startDate && endDate) {
-    const packFraction = packUtilizationFraction(packSize, totalPerDay, durationDays);
-    const today = todayIsoDate();
-    let timeFraction = 0;
-    if (today < startDate) {
-      timeFraction = 0;
-    } else if (today >= endDate) {
-      timeFraction = 1;
-    } else {
-      const startMs = new Date(`${startDate}T00:00:00`).getTime();
-      const todayMs = new Date(`${today}T00:00:00`).getTime();
-      const elapsedDays = Math.floor((todayMs - startMs) / 86400000) + 1;
-      timeFraction = Math.min(1, elapsedDays / durationDays);
-    }
-    progressPercent = roundProgressPercent(timeFraction * packFraction * 100);
-  }
+  // Use server progress only (client app dose logs). Do not invent % from calendar days.
+  const progressPercent = roundProgressPercent(Number(dosage?.progressPercent) || 0);
 
   const unit = String(dosage?.unit || "").trim();
   const packMeta = packSize > 0 && durationDays > 0
@@ -1093,7 +1070,7 @@ function DosageCard({ card, canEdit, canRemove, isEditing, onEditMeal, onRemoveM
         <div className={`ua-cp-dosage-progress ua-cp-dosage-progress--${card.progressTone || "purple"}`}>
           <span style={{ width: `${card.pct}%` }} />
         </div>
-        <span title="Schedule progress × share of pack used by this plan (daily total × days ÷ pack size)">
+        <span title="Based on doses the client marks complete in the app">
           {formatProgressPercentLabel(card.pct)}% Completed
         </span>
       </div>
@@ -1143,6 +1120,7 @@ export function NutritionsSection({ user, onToast }) {
   const composingNewRef = useRef(false);
   const localNutritionFormEditRef = useRef(false);
   const loadInFlightRef = useRef(false);
+  const pendingSilentReloadRef = useRef(false);
   const deliveryRequestedSigRef = useRef("");
   const onToastRef = useRef(onToast);
   onToastRef.current = onToast;
@@ -1337,7 +1315,12 @@ export function NutritionsSection({ user, onToast }) {
   );
 
   const load = useCallback(async ({ silent = false } = {}) => {
-    if (!userId || loadInFlightRef.current) return;
+    if (!userId) return;
+    if (loadInFlightRef.current) {
+      // Do not drop client-accept / bill socket refreshes that arrive mid-fetch.
+      if (silent) pendingSilentReloadRef.current = true;
+      return;
+    }
     loadInFlightRef.current = true;
     if (!silent) setLoading(true);
     setError("");
@@ -1368,18 +1351,19 @@ export function NutritionsSection({ user, onToast }) {
 
         setRecommended(current);
         setHistory(recResult.value?.history || []);
-        if (
-          !silent
-          || (
-            !dirtyRef.current
-            && !composingNewRef.current
-            && !localNutritionFormEditRef.current
-          )
-        ) {
+        const protectLocalEdits = silent && (
+          dirtyRef.current
+          || composingNewRef.current
+          || localNutritionFormEditRef.current
+        );
+        if (!protectLocalEdits) {
           applyRecommendedToForm(current);
           if (current?.items?.length) {
             setComposingNewRecommendation(false);
           }
+        } else if (current?.deliveryOption === "coach_delivery" && current?.deliveryRequestedAt) {
+          // Client confirmed while coach had local edits — keep drafts, open place-order seed if needed.
+          setCoachOrders((prev) => resolveCoachDraftOrders(current, prev));
         }
       } else {
         setRecommended(null);
@@ -1408,24 +1392,42 @@ export function NutritionsSection({ user, onToast }) {
         setLoading(false);
         setPoolLoading(false);
       }
+      if (pendingSilentReloadRef.current) {
+        pendingSilentReloadRef.current = false;
+        void load({ silent: true });
+      }
     }
   }, [applyRecommendedToForm, clientName, userId]);
 
   useEffect(() => {
     deliveryRequestedSigRef.current = "";
+    pendingSilentReloadRef.current = false;
     setComposingNewRecommendation(false);
     setViewRecommendation(null);
     setSyncedRecViewOpen(false);
     load();
   }, [load]);
 
-  const nutritionsSyncTick = useCallback(() => {
+  const nutritionsSyncTick = useCallback((payload) => {
+    const action = String(payload?.action || "");
+    const hasDomainEvent = Boolean(payload?.action || payload?.source || payload?.domain);
+    const fromClient = payload?.source === "user"
+      || action === "supplementDelivery.requested"
+      || action === "supplementBill.uploaded"
+      || action === "supplementDosage.logged";
+    // Skip only staff/domain events while composing; reconnect/focus + client accept always pull.
+    if (
+      hasDomainEvent
+      && !fromClient
+      && (dirtyRef.current || composingNewRef.current || localNutritionFormEditRef.current)
+    ) {
+      return;
+    }
     load({ silent: true });
   }, [load]);
 
   useClientProfileInvalidation(CLIENT_PROFILE_SECTION_SOCKET_DOMAINS.nutritions, nutritionsSyncTick, {
     enabled: Boolean(userId),
-    shouldSkip: () => dirtyRef.current || composingNewRef.current || localNutritionFormEditRef.current,
   });
   useClientProfileLiveSync(nutritionsSyncTick, { enabled: Boolean(userId) });
 

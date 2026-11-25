@@ -1,8 +1,18 @@
 const AppError = require("../utils/AppError");
+const config = require("../config");
 const { getAccountById } = require("../models/accountModel");
 const { emitAdminActivity } = require("./adminActivityService");
 const { sendWhatsAppText } = require("../utils/whatsapp");
 const { resolveWhatsappNumber } = require("./meetingAssigneeService");
+
+/** Prefer the approved onboarding utility template over a free-form / misconfigured reminder name. */
+function teamReminderWhatsAppTemplate() {
+  return (
+    String(config.bhashsmsOnboardingReminderTemplate || "").trim() ||
+    String(config.bhashsmsReminderTemplate || "").trim() ||
+    "gen_rem01"
+  );
+}
 
 function uniqueAccountIds(values) {
   const seen = new Set();
@@ -83,6 +93,7 @@ async function sendTeamWhatsAppReminders({ actor, accountIds, message }) {
       toPhoneCountryCode: wa.phoneCountryCode,
       toPhone: wa.phone,
       message: body,
+      templateName: teamReminderWhatsAppTemplate(),
       params: `${firstName.replace(/,/g, " ")},${body.replace(/,/g, " ")}`,
       purpose: "reminder",
     });
@@ -125,6 +136,7 @@ async function sendAccountWhatsAppReminder({ accountId, message }) {
     toPhoneCountryCode: wa.phoneCountryCode,
     toPhone: wa.phone,
     message: body,
+    templateName: teamReminderWhatsAppTemplate(),
     params: `${firstName.replace(/,/g, " ")},${body.replace(/,/g, " ")}`,
     purpose: "reminder",
   });

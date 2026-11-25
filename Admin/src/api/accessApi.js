@@ -131,6 +131,7 @@ export async function fetchAccessMembers({
   parentAccountId,
   page = 1,
   limit = 20,
+  lite = false,
 } = {}) {
   const q = new URLSearchParams();
   q.set("page", String(page));
@@ -139,6 +140,8 @@ export async function fetchAccessMembers({
   if (consoleRoleId) q.set("consoleRoleId", consoleRoleId);
   else if (roleKey) q.set("roleKey", roleKey);
   if (parentAccountId) q.set("parentAccountId", parentAccountId);
+  // Skip per-member client/AWC/referral enrichment (dashboard remind/roster).
+  if (lite) q.set("lite", "1");
   try {
     const { data } = await api.get(`/account/access/members?${q}`, { headers: authHeader() });
     return {

@@ -50,6 +50,12 @@ SOCKET_CORS_ORIGINS=https://wellnessadmin-development.developmentalphawizz.com
 
 Restart the Node process after changing env.
 
+### Local Wi‑Fi / LAN Admin (`http://192.168.x.x:5174`)
+
+HTTP API uses open CORS (`app.use(cors())`), but Socket.IO used a fixed origin allowlist. Opening Admin via a LAN IP used to fail the WebSocket handshake (Live = Offline) even though REST worked.
+
+Current server allows private LAN / loopback origins automatically in addition to `SOCKET_CORS_ORIGINS`. No env change needed for `http://192.168.*.*:5174`.
+
 ### Admin build
 
 ```env
