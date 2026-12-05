@@ -364,6 +364,149 @@
   flex-wrap: wrap;
 }
 
+.updated-admin .ua-cp-counselling__meeting-link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-row input {
+  flex: 1 1 220px;
+  min-width: 0;
+  font: inherit;
+  font-weight: 500;
+  font-size: 13px;
+  color: #16233f;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+  box-sizing: border-box;
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-row input:focus {
+  outline: none;
+  border-color: #b8c0d4;
+  box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.12);
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-row .ua-cp-btn {
+  flex: 0 0 auto;
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-value {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #475569;
+  word-break: break-all;
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-value a {
+  color: #5e6ad2;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.updated-admin .ua-cp-counselling__meeting-link-value a:hover {
+  text-decoration: underline;
+}
+
+.updated-admin .ua-cp-counselling__reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.updated-admin .ua-cp-counselling__reminder h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: #16233f;
+}
+
+.updated-admin .ua-cp-counselling__reminder-summary,
+.updated-admin .ua-cp-counselling__reminder-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.updated-admin .ua-cp-counselling__reminder-edit {
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: #f7f9fc;
+}
+
+.updated-admin .ua-cp-counselling__reminder-value {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: #334155;
+}
+
+.updated-admin .ua-cp-counselling__reminder-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.updated-admin .ua-cp-counselling__reminder-chip {
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 999px;
+  padding: 7px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #16233f;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.updated-admin .ua-cp-counselling__reminder-chip:hover:not(.is-on):not(:disabled) {
+  border-color: #cfd6e4;
+  background: #f6f8fb;
+}
+
+.updated-admin .ua-cp-counselling__reminder-chip.is-on {
+  background: #5e6ad2;
+  border-color: #5e6ad2;
+  color: #fff;
+}
+
+.updated-admin .ua-cp-counselling__reminder-edit input[type="datetime-local"] {
+  width: 100%;
+  max-width: 280px;
+  font: inherit;
+  font-weight: 500;
+  font-size: 13px;
+  color: #16233f;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+  box-sizing: border-box;
+}
+
 .updated-admin .ua-cp-counselling__foot {
   margin-top: 14px;
   padding-top: 14px;

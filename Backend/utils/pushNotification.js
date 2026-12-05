@@ -80,13 +80,14 @@ async function sendPushToTokens(tokens, payload) {
     );
     successCount += response.successCount;
     failureCount += response.failureCount;
-    for (const row of response.responses || []) {
-      if (row.success || !row.error) continue;
+    (response.responses || []).forEach((row, index) => {
+      if (row.success || !row.error) return;
       errors.push({
+        token: batch[index] || "",
         code: row.error.code || "unknown",
         message: row.error.message || "FCM send failed",
       });
-    }
+    });
   }
 
   const primaryError = errors[0] || null;

@@ -1,6 +1,11 @@
 const AppError = require("../../utils/AppError");
 const { asyncHandler } = require("../../utils/asyncHandler");
-const { assertStaffCanMutate, resolveStaffActor, getStaffScopeCoachId } = require("../staffAccess");
+const {
+  assertStaffCanMutate,
+  resolveStaffActor,
+  getStaffScopeCoachId,
+  listStaffClientIdSet,
+} = require("../staffAccess");
 const { getUserById } = require("../../models/userModel");
 const {
   createHealConsultancyTrack,
@@ -21,6 +26,7 @@ const {
   parseStatusUpdateBody,
   parseOfferPeriodsBody,
   parseConfirmTimeBody,
+  parseScheduleClientReminderBody,
   loadHealUser,
   loadTrackForUser,
   resolveCoachHierarchy,
@@ -81,13 +87,20 @@ async function withCounsellingTrackUserNames(tracks) {
 exports.listStaffCalendarHealConsultancyTracksController = asyncHandler(async (req, res) => {
   resolveStaffActor(req);
   const coachId = getStaffScopeCoachId(req) || resolveStaffActor(req).id;
-  const data = await listHealConsultancyTracksByParentCoachId(coachId, {
-    page: req.query.page,
-    limit: req.query.limit || 200,
+  const [data, rosterUserIds] = await Promise.all([
+    listHealConsultancyTracksByParentCoachId(coachId, {
+      page: req.query.page,
+      limit: req.query.limit || 200,
+    }),
+    listStaffClientIdSet(req),
+  ]);
+  const items = (data.items || []).filter((track) => {
+    if (!CALENDAR_TRACK_STATUSES.has(String(track.status || "").toLowerCase())) return false;
+    // Roster intersection: hide clients that no longer belong to this staff scope
+    // (reassigned / other coach), even if track.parentCoachId is stale.
+    if (!rosterUserIds) return true;
+    return rosterUserIds.has(String(track.userId || "").trim());
   });
-  const items = (data.items || []).filter((track) =>
-    CALENDAR_TRACK_STATUSES.has(String(track.status || "").toLowerCase()),
-  );
   return res.status(200).json({
     status: true,
     message: "Calendar counselling sessions fetched",
@@ -167,7 +180,13 @@ exports.createCoachHealConsultancyTrackController = asyncHandler(async (req, res
     periodOffers: Array.isArray(body.periodOffers) ? body.periodOffers : [],
     statusUpdatedByRole: req.auth?.role || "wellness_coach",
     statusUpdatedById: coachId,
-    initiatedByRole: "coach",
+    initiatedByRole: (() => {
+      const role = String(req.auth?.role || "").trim().toLowerCase();
+      if (role === "admin") return "admin";
+      if (role === "assistant_wellness_coach") return "assistant_wellness_coach";
+      if (role === "trainee") return "trainee";
+      return "coach";
+    })(),
   };
 
   const offeringSlots = body.status === "periods_offered" && createPayload.periodOffers.length > 0;
@@ -609,6 +628,83 @@ exports.rejectCoachHealConsultancyIntakeController = asyncHandler(async (req, re
   return res.status(200).json({
     status: true,
     message: "Counselling request declined",
+    data: { track: toPublicHealConsultancyTrack(updated) },
+  });
+});
+
+exports.scheduleCoachHealConsultancyClientReminderController = asyncHandler(async (req, res) => {
+  const coachId = req.auth?.sub || req.user?.id;
+  if (!coachId) throw new AppError("Unauthorized", 401);
+
+  const userId = readUserIdParam(req);
+  const trackId = String(req.params.trackId || "").trim();
+  const user = await loadHealUser(userId);
+  await assertStaffCanAccessUser(req, user);
+  const track = await loadTrackForUser(trackId, userId);
+
+  if (track.status !== "scheduled") {
+    throw new AppError("Client reminder can only be set on a confirmed scheduled session", 400);
+  }
+  if (!track.scheduledAt) {
+    throw new AppError("Session is missing a scheduled time", 400);
+  }
+
+  const reminder = parseScheduleClientReminderBody(req.body || {}, {
+    scheduledAt: track.scheduledAt,
+  });
+
+  let updated;
+  try {
+    updated = await updateHealConsultancyTrack(trackId, {
+      ...reminder,
+      statusUpdatedByRole: req.auth?.role || "wellness_coach",
+      statusUpdatedById: coachId,
+    });
+  } catch (err) {
+    handleValidationError(err);
+  }
+
+  emitCounsellingChange(req, userId, "counselling.reminderScheduled", {
+    trackId,
+    clientReminderAt: updated?.clientReminderAt,
+  });
+
+  return res.status(200).json({
+    status: true,
+    message: "Client reminder scheduled",
+    data: { track: toPublicHealConsultancyTrack(updated) },
+  });
+});
+
+exports.clearCoachHealConsultancyClientReminderController = asyncHandler(async (req, res) => {
+  const coachId = req.auth?.sub || req.user?.id;
+  if (!coachId) throw new AppError("Unauthorized", 401);
+
+  const userId = readUserIdParam(req);
+  const trackId = String(req.params.trackId || "").trim();
+  const user = await loadHealUser(userId);
+  await assertStaffCanAccessUser(req, user);
+  await loadTrackForUser(trackId, userId);
+
+  let updated;
+  try {
+    updated = await updateHealConsultancyTrack(trackId, {
+      clientReminderAt: null,
+      clientReminderMessage: null,
+      clientReminderOffsetMinutes: null,
+      clientReminderSentAt: null,
+      statusUpdatedByRole: req.auth?.role || "wellness_coach",
+      statusUpdatedById: coachId,
+    });
+  } catch (err) {
+    handleValidationError(err);
+  }
+
+  emitCounsellingChange(req, userId, "counselling.reminderCleared", { trackId });
+
+  return res.status(200).json({
+    status: true,
+    message: "Client reminder cleared",
     data: { track: toPublicHealConsultancyTrack(updated) },
   });
 });

@@ -374,14 +374,6 @@ function formatDateRange(startDate, endDate) {
   return start || end || "";
 }
 
-function packUtilizationFraction(packSize, totalPerDay, durationDays) {
-  const size = Number(packSize) || 0;
-  const perDay = Number(totalPerDay) || 0;
-  const days = Number(durationDays) || 0;
-  if (size <= 0 || perDay <= 0 || days <= 0) return 1;
-  return Math.min(1, (perDay * days) / size);
-}
-
 function roundProgressPercent(value) {
   return Math.min(100, Math.max(0, Math.round(Number(value) * 100) / 100));
 }
@@ -421,23 +413,8 @@ function resolveDosageSchedule(dosage) {
     }
   }
 
-  let progressPercent = Number(dosage?.progressPercent) || 0;
-  if (durationDays > 0 && startDate && endDate) {
-    const packFraction = packUtilizationFraction(packSize, totalPerDay, durationDays);
-    const today = todayIsoDate();
-    let timeFraction = 0;
-    if (today < startDate) {
-      timeFraction = 0;
-    } else if (today >= endDate) {
-      timeFraction = 1;
-    } else {
-      const startMs = new Date(`${startDate}T00:00:00`).getTime();
-      const todayMs = new Date(`${today}T00:00:00`).getTime();
-      const elapsedDays = Math.floor((todayMs - startMs) / 86400000) + 1;
-      timeFraction = Math.min(1, elapsedDays / durationDays);
-    }
-    progressPercent = roundProgressPercent(timeFraction * packFraction * 100);
-  }
+  // Use server progress only (client app dose logs). Do not invent % from calendar days.
+  const progressPercent = roundProgressPercent(Number(dosage?.progressPercent) || 0);
 
   const unit = String(dosage?.unit || "").trim();
   const packMeta = packSize > 0 && durationDays > 0
@@ -464,12 +441,11 @@ function sameItems(a = [], b = []) {
 
 function coachOrderHasLocalEdits(order) {
   if (order.saved) return false;
+  // placedOn / expectedDelivery are pre-filled on draft create — dates alone must not block realtime sync
   return (
     (order.items?.length ?? 0) > 0
-    || String(order.placedOn || "").trim()
     || String(order.vendor || "").trim()
     || String(order.tracking || "").trim()
-    || String(order.expectedDelivery || "").trim()
     || String(order.billName || "").trim()
   );
 }
@@ -487,14 +463,17 @@ function fulfilmentOrderToHistoryRow(recId, order) {
     || orderItems.reduce((sum, item) => sum + (Number(item.price) || 0) * item.qty, 0);
   const items = orderItems.map((item) => `${item.name} × ${item.qty}`).join(" · ");
   const billName = order.billName || order.billFileName || "";
+  const billPdfUrl = String(order.billPdfUrl || "").trim();
   return {
     id: `${recId}-${order.id}`,
     date: formatLongDate(order.placedOn) || "—",
     items: items || "Nutritions",
     type: order.vendor ? `Coach delivery · ${order.vendor}` : "Coach delivery",
     amount,
-    status: billName || order.billPdfUrl ? "Bill uploaded" : "Order logged",
-    tone: billName || order.billPdfUrl ? "purple" : "green",
+    status: billName || billPdfUrl ? "Bill uploaded" : "Order logged",
+    tone: billName || billPdfUrl ? "purple" : "green",
+    billPdfUrl,
+    billName,
   };
 }
 
@@ -526,9 +505,10 @@ function recommendationSummary(rec) {
 function recommendationToHistoryRow(rec) {
   const items = (rec.items || []).map((item) => `${item.name} × ${item.qty}`).join(" · ");
   const selfBilling = rec.deliveryOption === "self_billing";
+  const billPdfUrl = String(rec.billPdfUrl || "").trim();
   let status = "Recommended";
   let tone = "green";
-  if (selfBilling && rec.billUploadedAt) {
+  if (selfBilling && (rec.billUploadedAt || billPdfUrl)) {
     status = "Bill uploaded";
     tone = "purple";
   } else if (selfBilling) {
@@ -546,6 +526,7 @@ function recommendationToHistoryRow(rec) {
     amount: rec.billingTotal || 0,
     status,
     tone,
+    billPdfUrl: selfBilling ? billPdfUrl : "",
   };
 }
 
@@ -909,20 +890,29 @@ function CoachOrderCard({
 
       <div className="ua-cp-nut-order-card__bill">
         <div>
-          <strong>{order.billName || "No purchase bill uploaded"}</strong>
+          <strong>{order.billName || order.billPdfUrl ? (order.billName || "Purchase bill uploaded") : "No purchase bill uploaded"}</strong>
           <span>Upload the vendor invoice or payment receipt (PDF or image)</span>
-          {order.billPdfUrl ? (
-            <a href={order.billPdfUrl} target="_blank" rel="noreferrer">Open uploaded bill</a>
-          ) : null}
         </div>
-        <button
-          type="button"
-          className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
-          disabled={disabled}
-          onClick={onOpenBill}
-        >
-          {order.billName ? "Replace bill" : "Upload bill"}
-        </button>
+        <div className="ua-cp-nut-order-card__bill-actions">
+          {order.billPdfUrl ? (
+            <a
+              className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
+              href={order.billPdfUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Review bill
+            </a>
+          ) : null}
+          <button
+            type="button"
+            className="ua-cp-btn ua-cp-btn--outline ua-cp-btn--sm"
+            disabled={disabled}
+            onClick={onOpenBill}
+          >
+            {order.billName || order.billPdfUrl ? "Replace bill" : "Upload bill"}
+          </button>
+        </div>
       </div>
 
       <div className="ua-cp-nut-order-card__foot">
@@ -1080,7 +1070,7 @@ function DosageCard({ card, canEdit, canRemove, isEditing, onEditMeal, onRemoveM
         <div className={`ua-cp-dosage-progress ua-cp-dosage-progress--${card.progressTone || "purple"}`}>
           <span style={{ width: `${card.pct}%` }} />
         </div>
-        <span title="Schedule progress × share of pack used by this plan (daily total × days ÷ pack size)">
+        <span title="Based on doses the client marks complete in the app">
           {formatProgressPercentLabel(card.pct)}% Completed
         </span>
       </div>
@@ -1130,6 +1120,7 @@ export function NutritionsSection({ user, onToast }) {
   const composingNewRef = useRef(false);
   const localNutritionFormEditRef = useRef(false);
   const loadInFlightRef = useRef(false);
+  const pendingSilentReloadRef = useRef(false);
   const deliveryRequestedSigRef = useRef("");
   const onToastRef = useRef(onToast);
   onToastRef.current = onToast;
@@ -1250,10 +1241,12 @@ export function NutritionsSection({ user, onToast }) {
 
   useEffect(() => {
     dirtyRef.current = dirty;
+    // Clear stale edit latch after render when nothing is dirty (e.g. empty draft / + Add order).
+    // Include coachOrders/selected so latch cannot stick when dirty never flips true→false.
     if (!dirty && !composingNewRef.current) {
       localNutritionFormEditRef.current = false;
     }
-  }, [dirty]);
+  }, [dirty, coachOrders, selected, composingNewRecommendation]);
 
   useEffect(() => {
     composingNewRef.current = composingNewRecommendation;
@@ -1322,7 +1315,12 @@ export function NutritionsSection({ user, onToast }) {
   );
 
   const load = useCallback(async ({ silent = false } = {}) => {
-    if (!userId || loadInFlightRef.current) return;
+    if (!userId) return;
+    if (loadInFlightRef.current) {
+      // Do not drop client-accept / bill socket refreshes that arrive mid-fetch.
+      if (silent) pendingSilentReloadRef.current = true;
+      return;
+    }
     loadInFlightRef.current = true;
     if (!silent) setLoading(true);
     setError("");
@@ -1353,18 +1351,19 @@ export function NutritionsSection({ user, onToast }) {
 
         setRecommended(current);
         setHistory(recResult.value?.history || []);
-        if (
-          !silent
-          || (
-            !dirtyRef.current
-            && !composingNewRef.current
-            && !localNutritionFormEditRef.current
-          )
-        ) {
+        const protectLocalEdits = silent && (
+          dirtyRef.current
+          || composingNewRef.current
+          || localNutritionFormEditRef.current
+        );
+        if (!protectLocalEdits) {
           applyRecommendedToForm(current);
           if (current?.items?.length) {
             setComposingNewRecommendation(false);
           }
+        } else if (current?.deliveryOption === "coach_delivery" && current?.deliveryRequestedAt) {
+          // Client confirmed while coach had local edits — keep drafts, open place-order seed if needed.
+          setCoachOrders((prev) => resolveCoachDraftOrders(current, prev));
         }
       } else {
         setRecommended(null);
@@ -1393,24 +1392,42 @@ export function NutritionsSection({ user, onToast }) {
         setLoading(false);
         setPoolLoading(false);
       }
+      if (pendingSilentReloadRef.current) {
+        pendingSilentReloadRef.current = false;
+        void load({ silent: true });
+      }
     }
   }, [applyRecommendedToForm, clientName, userId]);
 
   useEffect(() => {
     deliveryRequestedSigRef.current = "";
+    pendingSilentReloadRef.current = false;
     setComposingNewRecommendation(false);
     setViewRecommendation(null);
     setSyncedRecViewOpen(false);
     load();
   }, [load]);
 
-  const nutritionsSyncTick = useCallback(() => {
+  const nutritionsSyncTick = useCallback((payload) => {
+    const action = String(payload?.action || "");
+    const hasDomainEvent = Boolean(payload?.action || payload?.source || payload?.domain);
+    const fromClient = payload?.source === "user"
+      || action === "supplementDelivery.requested"
+      || action === "supplementBill.uploaded"
+      || action === "supplementDosage.logged";
+    // Skip only staff/domain events while composing; reconnect/focus + client accept always pull.
+    if (
+      hasDomainEvent
+      && !fromClient
+      && (dirtyRef.current || composingNewRef.current || localNutritionFormEditRef.current)
+    ) {
+      return;
+    }
     load({ silent: true });
   }, [load]);
 
   useClientProfileInvalidation(CLIENT_PROFILE_SECTION_SOCKET_DOMAINS.nutritions, nutritionsSyncTick, {
     enabled: Boolean(userId),
-    shouldSkip: () => dirtyRef.current || composingNewRef.current || localNutritionFormEditRef.current,
   });
   useClientProfileLiveSync(nutritionsSyncTick, { enabled: Boolean(userId) });
 
@@ -1506,7 +1523,12 @@ export function NutritionsSection({ user, onToast }) {
       });
       if (result?.recommendation) setRecommended(result.recommendation);
       localNutritionFormEditRef.current = false;
-      setCoachOrders([]);
+      setCoachOrders((prev) => {
+        const remaining = prev
+          .filter((row) => row.id !== id)
+          .map((row, index) => ({ ...row, number: index + 1, saved: false }));
+        return resolveCoachDraftOrders(result?.recommendation || recommended, remaining);
+      });
       onToast("Order log saved & synced to user app");
     } catch (err) {
       onToast?.(err?.message || "Could not save order log");
@@ -1559,7 +1581,12 @@ export function NutritionsSection({ user, onToast }) {
       );
       if (result?.recommendation) setRecommended(result.recommendation);
       localNutritionFormEditRef.current = false;
-      setCoachOrders([]);
+      setCoachOrders((prev) => {
+        const remaining = prev
+          .filter((row) => row.id !== orderId)
+          .map((row, index) => ({ ...row, number: index + 1, saved: false }));
+        return resolveCoachDraftOrders(result?.recommendation || recommended, remaining);
+      });
       onToast("Bill uploaded & synced to user app");
     } catch (err) {
       onToast?.(err?.message || "Could not upload bill");
@@ -2157,7 +2184,19 @@ export function NutritionsSection({ user, onToast }) {
                   <div style={{fontWeight:'600',color:"rgb(90, 107, 133)"}}>{o.date}</div>
                   <div><div>{o.items}</div><div className="ua-cp-order-table__sub">{o.type}</div></div>
                   <div style={{fontWeight:'bold'}}>Rs. {o.amount.toLocaleString("en-IN")}</div>
-                  <div><span className={`ua-cp-order-status ua-cp-order-status--${o.tone}`}>{o.status}</span></div>
+                  <div className="ua-cp-order-table__status">
+                    <span className={`ua-cp-order-status ua-cp-order-status--${o.tone}`}>{o.status}</span>
+                    {o.billPdfUrl ? (
+                      <a
+                        className="ua-cp-order-table__review"
+                        href={o.billPdfUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Review bill
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
               )) : (
                 <div className="ua-cp-order-table__row">

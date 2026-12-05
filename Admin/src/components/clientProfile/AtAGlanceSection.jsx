@@ -389,7 +389,6 @@ function SupplementsBlock({ supplements, onNavigate }) {
               {(s.dosages || []).map((d) => <DosageBadge key={d.label} {...d} />)}
             </div>
             <div className="ua-cp-supp-expiry">
-              <span>{s.date}</span>
               {s.daysLeft != null ? (
                 <span
                   className={`ua-cp-days-left${Number(s.daysLeft) <= 7 ? " ua-cp-days-left--urgent" : ""}`}
@@ -397,6 +396,7 @@ function SupplementsBlock({ supplements, onNavigate }) {
                   {s.daysLeft}d left
                 </span>
               ) : null}
+              <span>{s.date || "—"}</span>
             </div>
           </div>
         )) : (

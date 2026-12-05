@@ -15,6 +15,7 @@ const {
 const {
   listCoachUserRemindersController,
   createCoachUserReminderController,
+  sendCoachUserInstantReminderController,
   updateCoachUserReminderController,
   toggleCoachUserReminderController,
   deleteCoachUserReminderController,
@@ -163,6 +164,8 @@ const {
   acceptCoachHealConsultancyRequestController,
   rejectCoachHealConsultancyRequestController,
   rejectCoachHealConsultancyIntakeController,
+  scheduleCoachHealConsultancyClientReminderController,
+  clearCoachHealConsultancyClientReminderController,
 } = require("../../controllers/adminController/healConsultancyTrackController");
 const {
   getStaffUserProtocolSettingsController,
@@ -272,6 +275,7 @@ const careReminders = staff("console.diet.view", { admin: "users.clientHub.care.
 const careRemindersWrite = staff("console.diet.edit", { admin: "users.clientHub.care.reminders", coach: "clientTab.care.reminders" });
 router.get("/:userId/reminders", careReminders, listCoachUserRemindersController);
 router.post("/:userId/reminders", careRemindersWrite, createCoachUserReminderController);
+router.post("/:userId/reminders/send-now", careRemindersWrite, sendCoachUserInstantReminderController);
 router.put("/:userId/reminders/:reminderId", careRemindersWrite, updateCoachUserReminderController);
 router.patch("/:userId/reminders/:reminderId/toggle", careRemindersWrite, toggleCoachUserReminderController);
 router.delete("/:userId/reminders/:reminderId", requireAdmin, deleteCoachUserReminderController);
@@ -498,6 +502,16 @@ router.post("/:userId/heal-consultancy-tracks/:trackId/accept-request", tracksWr
 router.post("/:userId/heal-consultancy-tracks/:trackId/reject-request", tracksWrite, rejectCoachHealConsultancyRequestController);
 router.post("/:userId/heal-consultancy-tracks/:trackId/reject-intake", tracksWrite, rejectCoachHealConsultancyIntakeController);
 router.patch("/:userId/heal-consultancy-tracks/:trackId", tracksWrite, updateCoachHealConsultancyTrackController);
+router.patch(
+  "/:userId/heal-consultancy-tracks/:trackId/schedule-client-reminder",
+  tracksWrite,
+  scheduleCoachHealConsultancyClientReminderController,
+);
+router.delete(
+  "/:userId/heal-consultancy-tracks/:trackId/client-reminder",
+  tracksWrite,
+  clearCoachHealConsultancyClientReminderController,
+);
 router.delete("/:userId/heal-consultancy-tracks/:trackId", requireAdmin, deleteCoachHealConsultancyTrackController);
 
 router.get("/:id", staff("console.cl.view", { admin: "users.view", coach: "nav.my-users" }), getHealUserForStaffController);

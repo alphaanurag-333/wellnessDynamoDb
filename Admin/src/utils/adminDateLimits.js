@@ -6,6 +6,12 @@ export function todayIsoDate(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+/** Local calendar YYYY-MM-DD offset from today (or a base date). */
+export function addDaysIsoDate(days, date = new Date()) {
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + Number(days || 0));
+  return todayIsoDate(next);
+}
+
 function isDateLikeInput(el) {
   return (
     el instanceof HTMLInputElement

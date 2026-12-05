@@ -142,7 +142,12 @@ function parseStatusUpdateBody(body = {}) {
     }
   }
   if (body.meetingLink !== undefined || body.meeting_link !== undefined) {
-    updates.meetingLink = String(body.meetingLink ?? body.meeting_link ?? "").trim() || null;
+    const link = String(body.meetingLink ?? body.meeting_link ?? "").trim() || null;
+    updates.meetingLink = link;
+    // Keep user-facing join URL in sync so the client app shows the same link.
+    if (link) {
+      updates.zoomJoinUrl = link;
+    }
   }
   if (body.coachNotes !== undefined || body.coach_notes !== undefined) {
     const notes = String(body.coachNotes ?? body.coach_notes ?? "").trim();
@@ -242,6 +247,71 @@ function parseConfirmTimeBody(body = {}) {
   };
 }
 
+function parseScheduleClientReminderBody(body = {}, { scheduledAt } = {}) {
+  const {
+    MAX_REMINDER_MESSAGE_LENGTH,
+  } = require("../../models/userHealConsultancyTrackModel");
+
+  const meetingAt = scheduledAt ? new Date(scheduledAt) : null;
+  if (!meetingAt || Number.isNaN(meetingAt.getTime())) {
+    throw new AppError("Session must have a scheduled time before setting a reminder", 400);
+  }
+
+  const messageRaw = body.message ?? body.clientReminderMessage ?? body.reminderMessage;
+  let clientReminderMessage = null;
+  if (messageRaw != null && String(messageRaw).trim()) {
+    clientReminderMessage = String(messageRaw).trim();
+    if (clientReminderMessage.length > MAX_REMINDER_MESSAGE_LENGTH) {
+      throw new AppError(
+        `message must be at most ${MAX_REMINDER_MESSAGE_LENGTH} characters`,
+        400,
+      );
+    }
+  }
+
+  const offsetRaw = body.offsetMinutes ?? body.minutesBefore ?? body.clientReminderOffsetMinutes;
+  const remindAtRaw = body.remindAt ?? body.reminderAt ?? body.clientReminderAt;
+
+  let clientReminderAt = null;
+  let clientReminderOffsetMinutes = null;
+
+  if (offsetRaw != null && offsetRaw !== "") {
+    const offsetMinutes = Math.round(Number(offsetRaw));
+    if (!Number.isFinite(offsetMinutes) || offsetMinutes < 1 || offsetMinutes > 7 * 24 * 60) {
+      throw new AppError("offsetMinutes must be between 1 and 10080 (7 days)", 400);
+    }
+    clientReminderOffsetMinutes = offsetMinutes;
+    clientReminderAt = new Date(meetingAt.getTime() - offsetMinutes * 60 * 1000).toISOString();
+  } else if (remindAtRaw != null && remindAtRaw !== "") {
+    const remindAt = new Date(remindAtRaw);
+    if (Number.isNaN(remindAt.getTime())) {
+      throw new AppError("remindAt must be a valid date", 400);
+    }
+    clientReminderAt = remindAt.toISOString();
+    clientReminderOffsetMinutes = Math.max(
+      1,
+      Math.round((meetingAt.getTime() - remindAt.getTime()) / 60000),
+    );
+  } else {
+    throw new AppError("Provide offsetMinutes or remindAt for the client reminder", 400);
+  }
+
+  const remindMs = new Date(clientReminderAt).getTime();
+  if (remindMs <= Date.now()) {
+    throw new AppError("Reminder time must be in the future", 400);
+  }
+  if (remindMs >= meetingAt.getTime()) {
+    throw new AppError("Reminder time must be before the meeting start", 400);
+  }
+
+  return {
+    clientReminderAt,
+    clientReminderOffsetMinutes,
+    clientReminderMessage,
+    clientReminderSentAt: null,
+  };
+}
+
 module.exports = {
   readUserIdParam,
   readPagination,
@@ -251,6 +321,7 @@ module.exports = {
   parseOfferPeriodsBody,
   parseSelectPeriodBody,
   parseConfirmTimeBody,
+  parseScheduleClientReminderBody,
   loadHealUser,
   loadTrackForUser,
   resolveCoachHierarchy,

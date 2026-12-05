@@ -125,3 +125,28 @@ export async function updateHealConsultancyTrack(userId, trackId, payload) {
     normalizeApiError(error);
   }
 }
+
+export async function scheduleHealConsultancyClientReminder(userId, trackId, payload) {
+  try {
+    const { data } = await api.patch(
+      tracksPath(userId, `/${encodeURIComponent(trackId)}/schedule-client-reminder`),
+      payload,
+      headers(),
+    );
+    return data.data?.track;
+  } catch (error) {
+    normalizeApiError(error);
+  }
+}
+
+export async function clearHealConsultancyClientReminder(userId, trackId) {
+  try {
+    const { data } = await api.delete(
+      tracksPath(userId, `/${encodeURIComponent(trackId)}/client-reminder`),
+      headers(),
+    );
+    return data.data?.track;
+  } catch (error) {
+    normalizeApiError(error);
+  }
+}

@@ -46,6 +46,11 @@ async function start() {
     } = require("./jobs/dailyReflectionBedtimeCron");
     startDailyReflectionBedtimeCron();
 
+    const {
+      startCounsellingMeetingReminderCron,
+    } = require("./jobs/counsellingMeetingReminderCron");
+    startCounsellingMeetingReminderCron();
+
     const httpServer = http.createServer(app);
     const { attachClientProfileSocket } = require("./Socket/socketServer");
     attachClientProfileSocket(httpServer);

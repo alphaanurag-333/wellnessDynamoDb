@@ -650,11 +650,12 @@ export async function saveUserPrakrutiAssessment(userId, payload) {
   }
 }
 
-export async function publishUserPrakrutiAssessment(userId) {
+/** section: assessment | recommendations | avoid | all */
+export async function publishUserPrakrutiAssessment(userId, { section = "all" } = {}) {
   try {
     const { data } = await api.post(
       `/account/heal-users/${encodeURIComponent(userId)}/prakruti-assessment/publish`,
-      {},
+      { section },
       { headers: authHeader() },
     );
     return data;

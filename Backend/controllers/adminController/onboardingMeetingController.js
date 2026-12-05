@@ -1,7 +1,12 @@
 const AppError = require("../../utils/AppError");
 const { asyncHandler } = require("../../utils/asyncHandler");
 const { v4: uuidv4 } = require("uuid");
-const { assertStaffCanMutate, resolveStaffActor, getStaffScopeCoachId } = require("../staffAccess");
+const {
+  assertStaffCanMutate,
+  resolveStaffActor,
+  getStaffScopeCoachId,
+  listStaffClientIdSet,
+} = require("../staffAccess");
 const {
   readUserIdParam,
   loadTargetUser,
@@ -295,15 +300,24 @@ exports.listStaffCalendarOnboardingMeetingsController = asyncHandler(async (req,
   resolveStaffActor(req);
   const coachId = getStaffScopeCoachId(req) || resolveStaffActor(req).id;
   const status = String(req.query.status || "").trim() || undefined;
-  const data = await listOnboardingMeetingsByCoachId(coachId, {
-    page: req.query.page,
-    limit: req.query.limit || 200,
-    status,
+  const [data, rosterUserIds] = await Promise.all([
+    listOnboardingMeetingsByCoachId(coachId, {
+      page: req.query.page,
+      limit: req.query.limit || 200,
+      status,
+    }),
+    listStaffClientIdSet(req),
+  ]);
+  // Roster intersection: never surface another coach's (or unassigned) clients,
+  // even if stale meeting.coachId still points at this hierarchy.
+  const items = (data.items || []).filter((meeting) => {
+    if (!rosterUserIds) return true;
+    return rosterUserIds.has(String(meeting.userId || "").trim());
   });
   return res.status(200).json({
     status: true,
     message: "Calendar meetings fetched",
-    meetings: await withUserNames(data.items || []),
+    meetings: await withUserNames(items),
     pagination: data.pagination,
   });
 });

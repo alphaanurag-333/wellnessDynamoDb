@@ -35,6 +35,7 @@ const FCM_TYPE_BY_KIND = {
   internal_parameters_upload: "internal_parameters_upload_notification",
   diet_plan_assignment: "diet_plan_assignment_notification",
   coach_reminder: "reminder_notification",
+  coach_instant_reminder: "coach_instant_reminder_notification",
   reminder_due: "reminder_due_notification",
   daily_reflection_reminder: "daily_reflection_reminder_notification",
   physical_exercise_assigned: "physical_exercise_notification",
@@ -58,6 +59,7 @@ const FCM_TYPE_BY_KIND = {
   counselling_period_selected: "counselling_period_selected_notification",
   counselling_time_requested: "counselling_time_requested_notification",
   counselling_scheduled: "counselling_scheduled_notification",
+  counselling_meeting_reminder: "counselling_meeting_reminder_notification",
   counselling_cancelled: "counselling_cancelled_notification",
   counselling_request_declined: "counselling_request_declined_notification",
   program_checkout_triggered: "program_checkout_triggered_notification",
@@ -65,6 +67,7 @@ const FCM_TYPE_BY_KIND = {
   presentable_pic_request: "presentable_pic_request_notification",
   presentable_pic_reviewed: "presentable_pic_reviewed_notification",
   progress_photo_reviewed: "progress_photo_reviewed_notification",
+  commitment_letter_reviewed: "commitment_letter_reviewed_notification",
   coach_assigned: "coach_assigned_notification",
   coach_reassigned: "coach_reassigned_notification",
 };
@@ -553,6 +556,31 @@ async function dispatchCoachReminderNotification({
 
   runPushSafely(deliverTargetedPush(userId, notification));
   return notification;
+}
+
+/** Instant coach push (At a Glance → Send it now). Creates inbox + FCM. */
+async function dispatchCoachInstantReminderNotification({
+  userId,
+  message,
+  coachName = null,
+  actorUserId = null,
+}) {
+  const body = String(message || "").trim();
+  const name = String(coachName || "Your coach").trim() || "Your coach";
+  const title = "Reminder from your coach";
+
+  const notification = await createTargetedNotification({
+    userId,
+    kind: "coach_instant_reminder",
+    message: body,
+    referenceType: "coach_instant_reminder",
+    actorUserId,
+    title,
+    comment: name,
+  });
+
+  const push = await deliverTargetedPush(userId, notification);
+  return { notification, push };
 }
 
 /**
@@ -1145,6 +1173,37 @@ async function dispatchPresentablePicReviewedNotification({
   return notification;
 }
 
+async function dispatchCommitmentLetterReviewedNotification({
+  userId,
+  letterId = null,
+  status,
+  rejectionReason = "",
+  coachName,
+  actorUserId = null,
+}) {
+  const name = String(coachName || "Your coach").trim() || "Your coach";
+  const nextStatus = String(status || "").trim().toLowerCase();
+  const approved = nextStatus === "approved";
+  const reason = String(rejectionReason || "").trim();
+  const notification = await createTargetedNotification({
+    userId,
+    kind: "commitment_letter_reviewed",
+    message: approved
+      ? `${name} approved your commitment letter.`
+      : (reason
+        ? `${name} rejected your commitment letter. ${reason} Please upload a new one.`
+        : `${name} rejected your commitment letter. Please upload a new one.`),
+    referenceId: letterId ? String(letterId) : null,
+    referenceType: "commitment_letter",
+    actorUserId,
+    title: approved ? "Commitment letter approved" : "Commitment letter rejected",
+    comment: nextStatus,
+  });
+
+  runPushSafely(deliverTargetedPush(userId, notification));
+  return notification;
+}
+
 async function dispatchOnboardingMeetingConfirmedNotification({ userId, stepKey }) {
   const label = ONBOARDING_MEETING_TITLES[stepKey] || "onboarding";
   const notification = await createTargetedNotification({
@@ -1283,6 +1342,40 @@ async function dispatchCounsellingScheduledNotification({ userId, trackId }) {
   return notification;
 }
 
+async function dispatchCounsellingMeetingReminderNotification({
+  userId,
+  trackId,
+  message = null,
+  scheduledAt = null,
+}) {
+  const when = scheduledAt
+    ? new Date(scheduledAt).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
+  const body =
+    String(message || "").trim() ||
+    (when
+      ? `Reminder: your counselling session is at ${when}. Please join on time.`
+      : "Reminder: your counselling session starts soon. Please join on time.");
+
+  const notification = await createTargetedNotification({
+    userId,
+    kind: "counselling_meeting_reminder",
+    message: body,
+    referenceId: trackId ? String(trackId) : null,
+    referenceType: "heal_consultancy_track",
+    title: "Counselling reminder",
+  });
+  const push = await deliverTargetedPush(userId, notification);
+  return { notification, push };
+}
+
 async function dispatchCounsellingCancelledNotification({ userId, trackId }) {
   const notification = await createTargetedNotification({
     userId,
@@ -1355,6 +1448,7 @@ module.exports = {
   dispatchDietPlanAssignmentNotification,
   dispatchWellnessPrescriptionAssignedNotification,
   dispatchCoachReminderNotification,
+  dispatchCoachInstantReminderNotification,
   ensureReminderDueInbox,
   dispatchDailyReflectionBedtimeNotification,
   ensureDailyReflectionBedtimeReminderNotification,
@@ -1384,6 +1478,7 @@ module.exports = {
   dispatchProgramAssignedNotificationAsync,
   dispatchPresentablePicRequestNotification,
   dispatchPresentablePicReviewedNotification,
+  dispatchCommitmentLetterReviewedNotification,
   dispatchProgressPhotoReviewedNotification,
   dispatchOnboardingMeetingConfirmedNotification,
   dispatchOnboardingMeetingConfirmedNotificationAsync,
@@ -1399,6 +1494,7 @@ module.exports = {
   dispatchCounsellingPeriodsOfferedNotificationAsync,
   dispatchCounsellingScheduledNotification,
   dispatchCounsellingScheduledNotificationAsync,
+  dispatchCounsellingMeetingReminderNotification,
   dispatchCounsellingCancelledNotification,
   dispatchCounsellingCancelledNotificationAsync,
   dispatchCounsellingRequestDeclinedNotification,

@@ -16,9 +16,10 @@ const {
   normalizeAudienceType,
   isSupportedAudience,
 } = require("../../models/notificationModel");
-const { collectFcmTokensForAudience } = require("../../utils/fcmAudience");
+const { collectFcmTokenEntriesForAudience } = require("../../utils/fcmAudience");
 const { sendPushToTokens } = require("../../utils/pushNotification");
 const { resolvePublicUrl } = require("../../utils/s3");
+const { updateUser } = require("../../models/userModel");
 
 const S3_FOLDER = "notification";
 const PUSH_TITLE = "IR Wellness";
@@ -28,25 +29,48 @@ async function deliverNotificationPush(notification) {
     return { successCount: 0, failureCount: 0, skipped: true, reason: "inactive" };
   }
 
-  const tokens = await collectFcmTokensForAudience(notification.audienceType);
-  if (tokens.length === 0) {
+  const entries = await collectFcmTokenEntriesForAudience(notification.audienceType);
+  if (entries.length === 0) {
     return { successCount: 0, failureCount: 0, skipped: true, reason: "no_tokens" };
   }
 
   const imageUrl = notification.image ? resolvePublicUrl(notification.image) : null;
-  return sendPushToTokens(tokens, {
-    title: PUSH_TITLE,
-    body: notification.message,
-    imageUrl,
-    data: {
-      notificationId: notification.id || notification._id || "",
-      audienceType: notification.audienceType,
-      type: "admin_notification",
-      kind: notification.kind || "admin_broadcast",
-      referenceId: notification.referenceId || "",
-      referenceType: notification.referenceType || "",
+  const push = await sendPushToTokens(
+    entries.map((row) => row.token),
+    {
+      title: PUSH_TITLE,
+      body: notification.message,
+      imageUrl,
+      data: {
+        notificationId: notification.id || notification._id || "",
+        audienceType: notification.audienceType,
+        type: "admin_notification",
+        kind: notification.kind || "admin_broadcast",
+        referenceId: notification.referenceId || "",
+        referenceType: notification.referenceType || "",
+      },
     },
-  });
+  );
+
+  const invalidCodes = new Set([
+    "messaging/registration-token-not-registered",
+    "messaging/invalid-registration-token",
+  ]);
+  const tokenToUserId = new Map(entries.map((row) => [row.token, row.userId]));
+  const cleared = new Set();
+  for (const error of push.errors || []) {
+    if (!invalidCodes.has(error?.code)) continue;
+    const userId = tokenToUserId.get(String(error.token || "").trim());
+    if (!userId || cleared.has(userId)) continue;
+    cleared.add(userId);
+    try {
+      await updateUser(userId, { fcm_id: null });
+    } catch (err) {
+      console.error("Failed to clear invalid FCM token:", err?.message || err);
+    }
+  }
+  if (cleared.size) push.clearedInvalid = cleared.size;
+  return push;
 }
 
 async function runNotificationPush(notification) {

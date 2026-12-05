@@ -14,7 +14,10 @@ function calendarDayFrom(value) {
 function normalizeInitiatedBy(value) {
   const raw = String(value || "").trim().toLowerCase();
   if (raw === "client" || raw === "user") return "client";
-  if (raw === "coach" || raw === "staff") return "coach";
+  if (raw === "admin") return "admin";
+  if (raw === "assistant_wellness_coach") return "assistant_wellness_coach";
+  if (raw === "trainee") return "trainee";
+  if (raw === "coach" || raw === "staff" || raw === "wellness_coach") return "coach";
   return null;
 }
 
@@ -25,6 +28,9 @@ function resolveCounsellingInitiatedBy(track) {
 
   const status = String(track?.status || "").toLowerCase();
   const updatedByRole = String(track?.statusUpdatedByRole || "").toLowerCase();
+  if (updatedByRole === "admin") return "admin";
+  if (updatedByRole === "assistant_wellness_coach") return "assistant_wellness_coach";
+  if (updatedByRole === "trainee") return "trainee";
   if (STAFF_INITIATOR_ROLES.has(updatedByRole)) return "coach";
   if (status !== "requested") return "coach";
   if (Array.isArray(track?.periodOffers) && track.periodOffers.length) return "coach";
@@ -37,12 +43,8 @@ function resolveGenericInitiatedByLabel(staffRole) {
   if (role === "client" || role === "user") return "Self";
   if (role === "admin") return "Admin";
   if (role === "assistant_wellness_coach") return "AWC";
-  if (
-    role === "wellness_coach"
-    || role === "coach"
-    || role === "trainee"
-    || role === "staff"
-  ) {
+  if (role === "trainee") return "Trainee";
+  if (role === "wellness_coach" || role === "coach" || role === "staff") {
     return "Coach";
   }
   return "Coach";
@@ -68,6 +70,7 @@ function resolvePublicInitiatedByRole({ track, meeting, initiatedByRole }) {
   const staffRole = resolveStaffInitiatorRole({ track, meeting, initiatedByRole });
   if (staffRole === "admin") return "admin";
   if (staffRole === "assistant_wellness_coach") return "assistant_wellness_coach";
+  if (staffRole === "trainee") return "trainee";
   return "coach";
 }
 

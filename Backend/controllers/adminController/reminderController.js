@@ -10,7 +10,10 @@ const {
 } = require("../../models/reminderModel");
 const {
   dispatchCoachReminderNotification,
+  dispatchCoachInstantReminderNotification,
 } = require("../../services/notificationDispatchService");
+
+const INSTANT_REMINDER_MESSAGE_MAX = 200;
 const {
   readUserIdParam,
   readReminderIdParam,
@@ -83,6 +86,49 @@ exports.createCoachUserReminderController = asyncHandler(async (req, res) => {
     status: true,
     message: "Reminder created successfully",
     reminder,
+  });
+});
+
+exports.sendCoachUserInstantReminderController = asyncHandler(async (req, res) => {
+  const actingCoachId = req.auth?.sub;
+  if (!actingCoachId) throw new AppError("Unauthorized", 401);
+
+  const userId = readUserIdParam(req);
+  const user = await loadTargetUser(userId);
+  await assertStaffCanAccessUser(req, user);
+
+  const message = String(req.body?.message || "").trim();
+  if (!message) throw new AppError("message is required", 400);
+  if (message.length > INSTANT_REMINDER_MESSAGE_MAX) {
+    throw new AppError(`message must be at most ${INSTANT_REMINDER_MESSAGE_MAX} characters`, 400);
+  }
+
+  const coach = resolveStaffActor(req);
+  const { notification, push } = await dispatchCoachInstantReminderNotification({
+    userId,
+    message,
+    coachName: coach.displayName,
+    actorUserId: actingCoachId,
+  });
+
+  const delivered = Boolean(push && !push.skipped && Number(push.successCount) > 0);
+  const noDevice = Boolean(push?.skipped && push?.reason === "no_token");
+
+  return res.status(200).json({
+    status: true,
+    message: delivered
+      ? "Push sent to the client"
+      : noDevice
+        ? "Saved in the app inbox, but this user has no push device registered"
+        : "Saved in the app inbox",
+    notificationId: notification?.id || null,
+    push: {
+      delivered,
+      skipped: Boolean(push?.skipped),
+      reason: push?.reason || null,
+      successCount: Number(push?.successCount) || 0,
+      failureCount: Number(push?.failureCount) || 0,
+    },
   });
 });
 

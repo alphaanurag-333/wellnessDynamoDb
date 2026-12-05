@@ -16,6 +16,7 @@ const {
 } = require("../../models/userSupplementDosageLogModel");
 const { parseCompositePeriod } = require("../../models/userSupplementDosageModel");
 const { formatSupplementQuantityLabel } = require("../../utils/supplementUnitLabel");
+const { notifyClientProfileFromReq } = require("../../services/clientProfileRealtime");
 
 const PERIOD_COLORS = {
   morning: "#F5A623",
@@ -194,6 +195,13 @@ exports.toggleUserSupplementDosageLogController = asyncHandler(async (req, res) 
   const progressPercent = computeProgressPercent(dosage, logs);
   const todayLogs = applyToggleDelta(todayLogsBeforeToggle);
   const todayCompletion = buildTodayCompletionMap(dosage, todayLogs, logDate);
+
+  notifyClientProfileFromReq(req, userId, "nutritions", "supplementDosage.logged", {
+    dosageId,
+    period,
+    date: logDate,
+    completed: Boolean(result.completed),
+  });
 
   return res.status(200).json({
     status: true,

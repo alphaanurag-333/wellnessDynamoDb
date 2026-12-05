@@ -172,6 +172,10 @@ exports.resubmitUserCommitmentLetterController = asyncHandler(async (req, res) =
   const user = req.user || (await getUserById(userId));
   if (user) notifyCommitmentLetterUpdatedToCoachesAsync(user);
 
+  notifyClientProfileFromReq(req, userId, "presentable", "commitmentLetter.resubmitted", {
+    letterId: commitmentLetter?.id || record.id,
+  });
+
   return res.status(200).json({
     status: true,
     message: "Commitment letter resubmitted for approval",

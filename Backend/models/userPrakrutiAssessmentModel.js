@@ -169,10 +169,29 @@ async function enrichAssessmentPublicForUser(item) {
   return toUserPrakrutiAssessmentPublic(published, thingsToAvoid, [], { forUserApp: true });
 }
 
-async function pushUserPrakrutiAssessmentToApp(userId) {
+const PRAKRUTI_PUSH_SECTIONS = new Set(["assessment", "recommendations", "avoid", "all"]);
+
+function normalizePrakrutiPushSection(value) {
+  const next = String(value || "all").trim().toLowerCase();
+  return PRAKRUTI_PUSH_SECTIONS.has(next) ? next : null;
+}
+
+/**
+ * Publish draft → app snapshot.
+ * section: assessment | recommendations | avoid | all
+ * Recommendations / Things to avoid require assessment to have been pushed at least once.
+ */
+async function pushUserPrakrutiAssessmentToApp(userId, options = {}) {
   const uid = String(userId || "").trim();
   if (!uid) {
     const err = new Error("userId is required");
+    err.name = "ValidationError";
+    throw err;
+  }
+
+  const section = normalizePrakrutiPushSection(options.section);
+  if (!section) {
+    const err = new Error("section must be assessment, recommendations, avoid, or all");
     err.name = "ValidationError";
     throw err;
   }
@@ -181,6 +200,12 @@ async function pushUserPrakrutiAssessmentToApp(userId) {
   if (!existing) {
     const err = new Error("Prakruti assessment not found");
     err.name = "NotFoundError";
+    throw err;
+  }
+
+  if ((section === "recommendations" || section === "avoid") && !existing.pushedAt) {
+    const err = new Error("Push Prakriti assessment first");
+    err.name = "ValidationError";
     throw err;
   }
 
@@ -194,28 +219,52 @@ async function pushUserPrakrutiAssessmentToApp(userId) {
   const avoidTexts = readDraftAvoidTexts(existing);
   const scores = normalizeScoresField(existing.scores);
 
+  const names = {};
+  const values = { ":updatedAt": now };
+  const sets = ["updatedAt = :updatedAt"];
+
+  if (section === "assessment" || section === "all") {
+    sets.push(
+      "pushedPrakrutiType = :pushedPrakrutiType",
+      "pushedThingToAvoidIds = :pushedThingToAvoidIds",
+      "pushedSelectedQuestionIds = :pushedSelectedQuestionIds",
+      "pushedScores = :pushedScores",
+      "pushedAt = :pushedAt",
+    );
+    values[":pushedPrakrutiType"] = type;
+    values[":pushedThingToAvoidIds"] = thingToAvoidIds;
+    values[":pushedSelectedQuestionIds"] = selectedQuestionIds;
+    values[":pushedScores"] = scores;
+    values[":pushedAt"] = now;
+  }
+
+  if (section === "recommendations" || section === "all") {
+    names["#recommendationTexts"] = "recommendationTexts";
+    sets.push(
+      "pushedRecommendationTexts = :pushedRecommendationTexts",
+      "#recommendationTexts = :recommendationTexts",
+    );
+    values[":pushedRecommendationTexts"] = recommendationTexts;
+    values[":recommendationTexts"] = recommendationTexts;
+  }
+
+  if (section === "avoid" || section === "all") {
+    names["#avoidTexts"] = "avoidTexts";
+    sets.push(
+      "pushedAvoidTexts = :pushedAvoidTexts",
+      "#avoidTexts = :avoidTexts",
+    );
+    values[":pushedAvoidTexts"] = avoidTexts;
+    values[":avoidTexts"] = avoidTexts;
+  }
+
   const { Attributes } = await docClient.send(
     new UpdateCommand({
       TableName: TABLE,
       Key: { id: existing.id },
-      UpdateExpression:
-        "SET pushedPrakrutiType = :pushedPrakrutiType, pushedThingToAvoidIds = :pushedThingToAvoidIds, pushedSelectedQuestionIds = :pushedSelectedQuestionIds, pushedRecommendationTexts = :pushedRecommendationTexts, pushedAvoidTexts = :pushedAvoidTexts, pushedScores = :pushedScores, pushedAt = :pushedAt, #recommendationTexts = :recommendationTexts, #avoidTexts = :avoidTexts, updatedAt = :updatedAt",
-      ExpressionAttributeNames: {
-        "#recommendationTexts": "recommendationTexts",
-        "#avoidTexts": "avoidTexts",
-      },
-      ExpressionAttributeValues: {
-        ":pushedPrakrutiType": type,
-        ":pushedThingToAvoidIds": thingToAvoidIds,
-        ":pushedSelectedQuestionIds": selectedQuestionIds,
-        ":pushedRecommendationTexts": recommendationTexts,
-        ":pushedAvoidTexts": avoidTexts,
-        ":pushedScores": scores,
-        ":pushedAt": now,
-        ":recommendationTexts": recommendationTexts,
-        ":avoidTexts": avoidTexts,
-        ":updatedAt": now,
-      },
+      UpdateExpression: `SET ${sets.join(", ")}`,
+      ...(Object.keys(names).length ? { ExpressionAttributeNames: names } : {}),
+      ExpressionAttributeValues: values,
       ConditionExpression: "attribute_exists(id)",
       ReturnValues: "ALL_NEW",
     })
@@ -381,6 +430,8 @@ module.exports = {
   enrichAssessmentPublic,
   enrichAssessmentPublicForUser,
   pushUserPrakrutiAssessmentToApp,
+  normalizePrakrutiPushSection,
+  PRAKRUTI_PUSH_SECTIONS,
   getLatestUserPrakrutiAssessmentByUserId,
   getUserPrakrutiAssessmentById,
   upsertUserPrakrutiAssessment,

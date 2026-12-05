@@ -13,6 +13,7 @@ const {
   normalizeMetricTypeFilter,
   buildMetricSnapshot,
   buildDashboardFromLogs,
+  deriveMetricsFromBodyMeasurement,
 } = require("../../utils/metabolicMetricsCalculations");
 const { formatChartDate } = require("../../utils/healthProgressHelpers");
 const {
@@ -21,6 +22,8 @@ const {
   listAllMetabolicMetricLogsByUser,
   toPublicMetabolicMetricLog,
 } = require("../../models/healthProgressMetabolicMetricModel");
+const { getLatestBodyMeasurementForUser } = require("../../models/userBodyMeasurementModel");
+const { getUserById } = require("../../models/userModel");
 
 function readMetricInputs(body, user) {
   const gender = body.gender ?? body.gender_type ?? user?.gender;
@@ -115,11 +118,60 @@ exports.listMetabolicMetricHistoryController = asyncHandler(async (req, res) => 
   });
 });
 
+function enrichVisceralFatFromBodyMeasurement(dashboard, bodyMeasurement, user) {
+  if (!dashboard?.visceralFat || !bodyMeasurement) return dashboard;
+  const derived = deriveMetricsFromBodyMeasurement(bodyMeasurement, user);
+  if (!derived) return dashboard;
+
+  const current = dashboard.visceralFat.current ? { ...dashboard.visceralFat.current } : null;
+  const nextCurrent = current || {
+    waistHeightRatio: null,
+    waistHipRatio: null,
+    estimatedVisceralFat: null,
+    visceralFatPercent: null,
+    riskAssessment: null,
+    recordedAt: bodyMeasurement.recordedAt || bodyMeasurement.createdAt || null,
+  };
+
+  let changed = false;
+  // Samouda VAT cm² — same source as Admin Body Analytics / At a Glance.
+  if (nextCurrent.visceralFatPercent == null && derived.visceralFatPercent != null) {
+    nextCurrent.visceralFatPercent = derived.visceralFatPercent;
+    changed = true;
+  }
+  if (nextCurrent.estimatedVisceralFat == null && derived.estimatedVisceralFat != null) {
+    nextCurrent.estimatedVisceralFat = derived.estimatedVisceralFat;
+    changed = true;
+  }
+  if (nextCurrent.waistHipRatio == null && derived.waistHipRatio != null) {
+    nextCurrent.waistHipRatio = derived.waistHipRatio;
+    changed = true;
+  }
+  if (!changed) return dashboard;
+
+  return {
+    ...dashboard,
+    visceralFat: {
+      ...dashboard.visceralFat,
+      current: nextCurrent,
+    },
+  };
+}
+
 exports.getMetabolicMetricsDashboardController = asyncHandler(async (req, res) => {
   const userId = authedUserId(req);
   const historyLimit = Math.min(50, Math.max(1, Number(req.query.historyLimit) || 20));
-  const logs = await listAllMetabolicMetricLogsByUser(userId, { limit: historyLimit * 4 });
-  const dashboard = buildDashboardFromLogs(logs, { formatChartDate });
+  const [logs, bodyMeasurement, user] = await Promise.all([
+    listAllMetabolicMetricLogsByUser(userId, { limit: historyLimit * 4 }),
+    getLatestBodyMeasurementForUser(userId).catch(() => null),
+    getUserById(userId).catch(() => req.currentUser || null),
+  ]);
+  let dashboard = buildDashboardFromLogs(logs, { formatChartDate });
+  dashboard = enrichVisceralFatFromBodyMeasurement(
+    dashboard,
+    bodyMeasurement,
+    user || req.currentUser
+  );
 
   return res.status(200).json({
     status: true,

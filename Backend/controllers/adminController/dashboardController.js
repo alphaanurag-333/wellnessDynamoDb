@@ -18,6 +18,7 @@ const {
   sendTeamReminders,
   sendTeamWhatsAppReminders,
 } = require("../../services/teamReminderService");
+const { sendCommunityBroadcast } = require("../../services/communityBroadcastService");
 const {
   getStoredObjectBuffer,
   parseKeyFromS3PublicUrl,
@@ -169,6 +170,21 @@ exports.listStaffDashboardPayments = asyncHandler(async (req, res) => {
     payments: result.payments,
     pagination: result.pagination,
     summary: result.summary,
+  });
+});
+
+exports.sendCommunityBroadcastController = asyncHandler(async (req, res) => {
+  const actor = resolveStaffActor(req);
+  const message = String(req.body?.message || "").trim();
+  const result = await sendCommunityBroadcast({ actor, message });
+  return res.status(201).json({
+    status: true,
+    message: result.message,
+    notification: result.notification,
+    push: result.push,
+    recipientCount: result.recipientCount,
+    deviceCount: result.deviceCount,
+    clearedInvalid: result.clearedInvalid,
   });
 });
 

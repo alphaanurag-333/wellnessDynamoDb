@@ -1543,13 +1543,44 @@ function prakritiDraftMatchesSaved(draft, saved) {
     && samePrakritiTextList(draft.avoidTexts, saved.avoidTexts);
 }
 
-function prakritiDraftMatchesPublished(draft, saved) {
+function prakritiAssessmentMatchesSaved(draft, saved) {
+  if (!saved) return false;
+  return String(draft.prakrutiType || "") === String(saved.prakrutiType || "")
+    && samePrakritiQuestionIds(draft.checked, saved.selectedQuestionIds)
+    && samePrakritiScores(draft.scores, saved.scores);
+}
+
+function prakritiRecMatchesSaved(draft, saved) {
+  if (!saved) return false;
+  return samePrakritiTextList(draft.recommendationTexts, saved.recommendationTexts);
+}
+
+function prakritiAvoidMatchesSaved(draft, saved) {
+  if (!saved) return false;
+  return samePrakritiTextList(draft.avoidTexts, saved.avoidTexts);
+}
+
+function prakritiAssessmentMatchesPublished(draft, saved) {
   if (!saved?.pushedAt) return false;
   return String(draft.prakrutiType || "") === String(saved.pushedPrakrutiType || "")
     && samePrakritiQuestionIds(draft.checked, saved.pushedSelectedQuestionIds)
-    && samePrakritiScores(draft.scores, saved.pushedScores)
-    && samePrakritiTextList(draft.recommendationTexts, saved.pushedRecommendationTexts)
-    && samePrakritiTextList(draft.avoidTexts, saved.pushedAvoidTexts);
+    && samePrakritiScores(draft.scores, saved.pushedScores);
+}
+
+function prakritiRecMatchesPublished(draft, saved) {
+  if (!saved?.pushedAt) return false;
+  return samePrakritiTextList(draft.recommendationTexts, saved.pushedRecommendationTexts);
+}
+
+function prakritiAvoidMatchesPublished(draft, saved) {
+  if (!saved?.pushedAt) return false;
+  return samePrakritiTextList(draft.avoidTexts, saved.pushedAvoidTexts);
+}
+
+function prakritiDraftMatchesPublished(draft, saved) {
+  return prakritiAssessmentMatchesPublished(draft, saved)
+    && prakritiRecMatchesPublished(draft, saved)
+    && prakritiAvoidMatchesPublished(draft, saved);
 }
 
 function GuideTextField({ value, onChange, ariaLabel }) {
@@ -1587,7 +1618,7 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
   const [savingRec, setSavingRec] = useState(false);
   const [savingAvoid, setSavingAvoid] = useState(false);
   const [pushing, setPushing] = useState(false);
-  const [prakritiPushOpen, setPrakritiPushOpen] = useState(false);
+  const [pushSection, setPushSection] = useState(null);
   const [forceNew, setForceNew] = useState(false);
   const listsTouchedRef = useRef(false);
   const listsTypeRef = useRef("");
@@ -1807,7 +1838,7 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
     try {
       setSaving(true);
       await persistPrakritiDraft();
-      onToast("Prakriti saved (draft only — not in the client app until Push to App)");
+      onToast("Prakriti saved (draft only — use Push to App on this bar to publish type & scores)");
     } catch (err) {
       onToast(err?.message || "Failed to save Prakriti assessment");
     } finally {
@@ -1843,7 +1874,7 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
       setAssessment(saved);
       setHistoryRows((prev) => [saved, ...prev.filter((row) => row.id !== saved.id)]);
       applySavedGuideLists(saved, prakrutiType);
-      onToast(`${successMessage} (draft only — use Push to App to publish)`);
+      onToast(`${successMessage} (draft only — use that section’s Push to App)`);
     } catch (err) {
       onToast(err?.message || errorMessage);
     } finally {
@@ -1851,7 +1882,7 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
     }
   }
 
-  function requestPushPrakritiToApp() {
+  function requestPushPrakritiSection(section) {
     if (!resultType) {
       onToast("Tick statements to determine Prakriti type first");
       return;
@@ -1860,61 +1891,121 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
       onToast("Save Prakriti assessment first, then push to app");
       return;
     }
-    setPrakritiPushOpen(true);
+    if ((section === "recommendations" || section === "avoid") && !assessment?.pushedAt) {
+      onToast("Push Prakriti assessment first, then push this section");
+      return;
+    }
+    setPushSection(section);
   }
 
-  async function pushPrakritiToApp() {
+  async function pushPrakritiSection() {
     const userId = user?.id;
-    if (!userId) return;
+    const section = pushSection;
+    if (!userId || !section) return;
     if (!resultType) {
       onToast("Tick statements to determine Prakriti type first");
-      setPrakritiPushOpen(false);
+      setPushSection(null);
       return;
     }
     try {
       setPushing(true);
       const draft = buildPrakritiDraft();
       let saved = assessment;
-      if (!saved?.id || !prakritiDraftMatchesSaved(draft, saved)) {
+      const needsSave = !saved?.id
+        || (section === "assessment" && !prakritiAssessmentMatchesSaved(draft, saved))
+        || (section === "recommendations" && !prakritiRecMatchesSaved(draft, saved))
+        || (section === "avoid" && !prakritiAvoidMatchesSaved(draft, saved));
+      if (needsSave) {
         saved = await persistPrakritiDraft();
         if (!saved) return;
       }
-      if (saved.pushedAt && prakritiDraftMatchesPublished(draft, saved)) {
-        onToast("Prakruti already matches what's in the client app");
+      if (section === "assessment" && saved.pushedAt && prakritiAssessmentMatchesPublished(draft, saved)) {
+        onToast("Prakriti assessment already matches the client app");
         return;
       }
-      const result = await publishUserPrakrutiAssessment(userId);
+      if (section === "recommendations" && prakritiRecMatchesPublished(draft, saved)) {
+        onToast("Recommendations already match the client app");
+        return;
+      }
+      if (section === "avoid" && prakritiAvoidMatchesPublished(draft, saved)) {
+        onToast("Things to avoid already match the client app");
+        return;
+      }
+      const result = await publishUserPrakrutiAssessment(userId, { section });
       const published = result?.assessment || saved;
-      if (!published?.pushedAt) {
+      if (section === "assessment" && !published?.pushedAt) {
         onToast("Push did not complete — try again or check the network tab");
         return;
       }
       setAssessment(published);
       setHistoryRows((prev) => [published, ...prev.filter((row) => row.id !== published.id)]);
       applySavedGuideLists(published, resultType);
-      onToast(result?.message || "Pushed Prakruti to client app");
+      onToast(result?.message || "Pushed to client app");
     } catch (err) {
-      onToast(err?.message || "Failed to push Prakruti to app");
+      onToast(err?.message || "Failed to push to app");
     } finally {
       setPushing(false);
-      setPrakritiPushOpen(false);
+      setPushSection(null);
     }
   }
 
   const prakritiDraft = buildPrakritiDraft();
-  const hasUnsavedPrakriti = assessment?.id
-    ? !prakritiDraftMatchesSaved(prakritiDraft, assessment)
+  const hasUnsavedAssessment = assessment?.id
+    ? !prakritiAssessmentMatchesSaved(prakritiDraft, assessment)
     : Boolean(resultType);
-  const hasUnpushedPrakriti = !assessment?.pushedAt
-    || !prakritiDraftMatchesPublished(prakritiDraft, assessment);
-  const prakritiPushPending = hasUnsavedPrakriti || hasUnpushedPrakriti;
-  const prakritiPushHint = hasUnsavedPrakriti
+  const hasUnpushedAssessment = !assessment?.pushedAt
+    || !prakritiAssessmentMatchesPublished(prakritiDraft, assessment);
+  const assessmentPushPending = hasUnsavedAssessment || hasUnpushedAssessment;
+  const assessmentPushHint = hasUnsavedAssessment
     ? "You have unsaved Prakriti changes — save first, then push to the client app."
-    : hasUnpushedPrakriti
-      ? "Saved changes are not in the client app yet — push when ready."
+    : hasUnpushedAssessment
+      ? "Saved assessment is not in the client app yet — push when ready."
       : "";
+
+  const hasUnsavedRec = assessment?.id ? !prakritiRecMatchesSaved(prakritiDraft, assessment) : false;
+  const hasUnpushedRec = !assessment?.pushedAt || !prakritiRecMatchesPublished(prakritiDraft, assessment);
+  const recPushPending = hasUnsavedRec || hasUnpushedRec;
+  const recPushHint = !assessment?.pushedAt
+    ? "Push Prakriti assessment first, then push recommendations."
+    : hasUnsavedRec
+      ? "Unsaved recommendation edits — save, then push."
+      : hasUnpushedRec
+        ? "Saved recommendations are not in the client app yet — push when ready."
+        : "";
+
+  const hasUnsavedAvoid = assessment?.id ? !prakritiAvoidMatchesSaved(prakritiDraft, assessment) : false;
+  const hasUnpushedAvoid = !assessment?.pushedAt || !prakritiAvoidMatchesPublished(prakritiDraft, assessment);
+  const avoidPushPending = hasUnsavedAvoid || hasUnpushedAvoid;
+  const avoidPushHint = !assessment?.pushedAt
+    ? "Push Prakriti assessment first, then push things to avoid."
+    : hasUnsavedAvoid
+      ? "Unsaved things-to-avoid edits — save, then push."
+      : hasUnpushedAvoid
+        ? "Saved things to avoid are not in the client app yet — push when ready."
+        : "";
+
   const clientFirstName = String(user?.name || "client").split(" ")[0];
-  const prakritiPushDisabled = saving || savingRec || savingAvoid || pushing || !resultType || !assessment?.id;
+  const anyBusy = saving || savingRec || savingAvoid || pushing;
+  const assessmentPushDisabled = anyBusy || !resultType || !assessment?.id;
+  const guidePushDisabled = anyBusy || !resultType || !assessment?.id || !assessment?.pushedAt;
+
+  const pushDialogCopy = {
+    assessment: {
+      tag: "Prakriti type",
+      title: `Push Prakriti to ${clientFirstName}'s app?`,
+      body: `This publishes only the Prakriti type and scores for ${clientFirstName}. Recommendations and things to avoid stay draft until you push each separately.`,
+    },
+    recommendations: {
+      tag: "Recommendations",
+      title: `Push recommendations to ${clientFirstName}'s app?`,
+      body: `This publishes only the recommendations list for ${clientFirstName}. Prakriti type and things to avoid are unchanged.`,
+    },
+    avoid: {
+      tag: "Things to avoid",
+      title: `Push things to avoid to ${clientFirstName}'s app?`,
+      body: `This publishes only the things-to-avoid list for ${clientFirstName}. Prakriti type and recommendations are unchanged.`,
+    },
+  }[pushSection] || null;
 
   if (loading) {
     return (
@@ -1989,6 +2080,11 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
               <span className="ua-cp-launch-savebar__meta">
                 Latest {assessment.prakrutiTypeLabel}
                 {forceNew ? " · next save starts a new attempt" : ""}
+                {assessment?.pushedAt
+                  ? hasUnpushedAssessment
+                    ? " · not in client app yet"
+                    : " · in client app"
+                  : " · not in client app yet"}
               </span>
             ) : (
               <span className="ua-cp-launch-savebar__meta">
@@ -1996,19 +2092,28 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
               </span>
             )}
           </div>
-          <button
-            type="button"
-            className="ua-cp-btn ua-cp-btn--green ua-cp-btn--sm"
-            disabled={saving || !resultType}
-            onClick={savePrakriti}
-          >
-            {saving ? "Saving…" : "Save Prakriti"}
-          </button>
+          {assessmentPushPending && assessmentPushHint ? (
+            <p className="ua-cp-launch-savebar__hint">{assessmentPushHint}</p>
+          ) : null}
+          <div className="ua-cp-launch-savebar__actions">
+            <button
+              type="button"
+              className="ua-cp-btn ua-cp-btn--green ua-cp-btn--sm"
+              disabled={saving || pushing || !resultType}
+              onClick={savePrakriti}
+            >
+              {saving ? "Saving…" : "Save Prakriti"}
+            </button>
+            <button
+              type="button"
+              className="ua-cp-btn ua-cp-btn--orange ua-cp-btn--sm"
+              disabled={assessmentPushDisabled}
+              onClick={() => requestPushPrakritiSection("assessment")}
+            >
+              {pushing && pushSection === "assessment" ? "Pushing…" : "Push to App"}
+            </button>
+          </div>
         </div>
-      ) : null}
-
-      {showGuidance && canWrite && prakritiPushPending && prakritiPushHint ? (
-        <p className="ua-cp-launch-prakriti-hint ua-cp-launch-prakriti-hint--push">{prakritiPushHint}</p>
       ) : null}
 
       {showGuidance ? (
@@ -2059,34 +2164,39 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
             )}
           </div>
           {canWrite ? (
-            <div className="ua-cp-launch-guide__foot">
-              <button
-                type="button"
-                className="ua-cp-launch-guide__add ua-cp-launch-guide__add--rec"
-                onClick={() => {
-                  markListsEdited();
-                  setRecItems((prev) => [...prev, ""]);
-                }}
-              >
-                + Add recommendation
-              </button>
-              <button
-                type="button"
-                className="ua-cp-btn ua-cp-btn--sm ua-cp-launch-guide__save ua-cp-launch-guide__save--rec"
-                disabled={savingRec || saving || savingAvoid || pushing}
-                onClick={() => saveGuideSection("rec")}
-              >
-                {savingRec ? "Saving…" : "Save"}
-              </button>
-              <button
-                type="button"
-                className="ua-cp-btn ua-cp-btn--orange ua-cp-btn--sm ua-cp-launch-guide__push"
-                disabled={prakritiPushDisabled}
-                onClick={requestPushPrakritiToApp}
-              >
-                {pushing ? "Pushing…" : "Push to App"}
-              </button>
-            </div>
+            <>
+              {recPushPending && recPushHint ? (
+                <p className="ua-cp-launch-guide__push-hint">{recPushHint}</p>
+              ) : null}
+              <div className="ua-cp-launch-guide__foot">
+                <button
+                  type="button"
+                  className="ua-cp-launch-guide__add ua-cp-launch-guide__add--rec"
+                  onClick={() => {
+                    markListsEdited();
+                    setRecItems((prev) => [...prev, ""]);
+                  }}
+                >
+                  + Add recommendation
+                </button>
+                <button
+                  type="button"
+                  className="ua-cp-btn ua-cp-btn--sm ua-cp-launch-guide__save ua-cp-launch-guide__save--rec"
+                  disabled={anyBusy}
+                  onClick={() => saveGuideSection("rec")}
+                >
+                  {savingRec ? "Saving…" : "Save"}
+                </button>
+                <button
+                  type="button"
+                  className="ua-cp-btn ua-cp-btn--orange ua-cp-btn--sm ua-cp-launch-guide__push"
+                  disabled={guidePushDisabled}
+                  onClick={() => requestPushPrakritiSection("recommendations")}
+                >
+                  {pushing && pushSection === "recommendations" ? "Pushing…" : "Push to App"}
+                </button>
+              </div>
+            </>
           ) : null}
         </div>
 
@@ -2136,49 +2246,54 @@ function PrakritiTab({ user, onToast, canWrite = true, meetingBanner = null, syn
             )}
           </div>
           {canWrite ? (
-            <div className="ua-cp-launch-guide__foot">
-              <button
-                type="button"
-                className="ua-cp-launch-guide__add ua-cp-launch-guide__add--avoid"
-                onClick={() => {
-                  markListsEdited();
-                  setAvoidItems((prev) => [...prev, ""]);
-                }}
-              >
-                + Add item
-              </button>
-              <button
-                type="button"
-                className="ua-cp-btn ua-cp-btn--sm ua-cp-launch-guide__save"
-                disabled={savingAvoid || saving || savingRec || pushing}
-                onClick={() => saveGuideSection("avoid")}
-              >
-                {savingAvoid ? "Saving…" : "Save"}
-              </button>
-              <button
-                type="button"
-                className="ua-cp-btn ua-cp-btn--orange ua-cp-btn--sm ua-cp-launch-guide__push"
-                disabled={prakritiPushDisabled}
-                onClick={requestPushPrakritiToApp}
-              >
-                {pushing ? "Pushing…" : "Push to App"}
-              </button>
-            </div>
+            <>
+              {avoidPushPending && avoidPushHint ? (
+                <p className="ua-cp-launch-guide__push-hint">{avoidPushHint}</p>
+              ) : null}
+              <div className="ua-cp-launch-guide__foot">
+                <button
+                  type="button"
+                  className="ua-cp-launch-guide__add ua-cp-launch-guide__add--avoid"
+                  onClick={() => {
+                    markListsEdited();
+                    setAvoidItems((prev) => [...prev, ""]);
+                  }}
+                >
+                  + Add item
+                </button>
+                <button
+                  type="button"
+                  className="ua-cp-btn ua-cp-btn--sm ua-cp-launch-guide__save"
+                  disabled={anyBusy}
+                  onClick={() => saveGuideSection("avoid")}
+                >
+                  {savingAvoid ? "Saving…" : "Save"}
+                </button>
+                <button
+                  type="button"
+                  className="ua-cp-btn ua-cp-btn--orange ua-cp-btn--sm ua-cp-launch-guide__push"
+                  disabled={guidePushDisabled}
+                  onClick={() => requestPushPrakritiSection("avoid")}
+                >
+                  {pushing && pushSection === "avoid" ? "Pushing…" : "Push to App"}
+                </button>
+              </div>
+            </>
           ) : null}
         </div>
       </div>
       ) : null}
       <ConfirmDialog
-        open={prakritiPushOpen}
-        tag="Prakriti type"
-        title={`Push Prakriti to ${clientFirstName}'s app?`}
-        body={`This publishes the Prakriti result, recommendations, and things to avoid for ${clientFirstName} in the app. Unsaved edits are saved first.`}
+        open={Boolean(pushDialogCopy)}
+        tag={pushDialogCopy?.tag || "Prakriti"}
+        title={pushDialogCopy?.title || ""}
+        body={pushDialogCopy?.body || ""}
         cancelLabel="Cancel"
         confirmLabel={pushing ? "Pushing…" : "Push to App"}
         onCancel={() => {
-          if (!pushing) setPrakritiPushOpen(false);
+          if (!pushing) setPushSection(null);
         }}
-        onConfirm={pushPrakritiToApp}
+        onConfirm={pushPrakritiSection}
       />
     </div>
   );

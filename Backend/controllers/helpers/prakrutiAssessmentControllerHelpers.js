@@ -224,22 +224,41 @@ function createPrakrutiAssessmentPortalHandlers({ assertHealUserAccess, createdB
 
     pushAssessmentController: asyncHandler(async (req, res) => {
       const { userId } = await assertHealUserAccess(req);
+      const sectionRaw = String(req.body?.section || "all").trim().toLowerCase();
+      const section = ["assessment", "recommendations", "avoid", "all"].includes(sectionRaw)
+        ? sectionRaw
+        : null;
+      if (!section) {
+        throw new AppError("section must be assessment, recommendations, avoid, or all", 400);
+      }
 
       let assessment;
       try {
-        assessment = await pushUserPrakrutiAssessmentToApp(userId);
+        assessment = await pushUserPrakrutiAssessmentToApp(userId, { section });
       } catch (err) {
         if (err?.name === "NotFoundError") throw new AppError("Save Prakruti assessment first", 404);
+        if (err?.message === "Push Prakriti assessment first") {
+          throw new AppError("Push Prakriti assessment first", 400);
+        }
         handlePrakrutiValidationError(err);
       }
 
       notifyClientProfileFromReq(req, userId, "launch", "prakritiAssessment.pushed", {
         assessmentId: assessment?.id,
+        section,
       });
+
+      const messageBySection = {
+        assessment: "Pushed Prakriti assessment to client app",
+        recommendations: "Pushed recommendations to client app",
+        avoid: "Pushed things to avoid to client app",
+        all: "Pushed Prakruti assessment to client app",
+      };
 
       return res.status(200).json({
         status: true,
-        message: "Pushed Prakruti assessment to client app",
+        message: messageBySection[section] || "Pushed to client app",
+        section,
         assessment,
         publishedToApp: true,
         pushedAt: assessment?.pushedAt || null,

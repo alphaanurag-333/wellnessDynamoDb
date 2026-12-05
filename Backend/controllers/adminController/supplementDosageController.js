@@ -12,7 +12,8 @@ const {
 const { getSupplementById } = require("../../models/supplementModel");
 const {
   queryLogsByUserIdAndDate,
-  computeScheduleProgressPercent,
+  queryLogsByUserId,
+  computeProgressPercent,
   buildTodayCompletionMap,
   normalizeLogDate,
 } = require("../../models/userSupplementDosageLogModel");
@@ -35,21 +36,33 @@ const {
 
 async function hydrateDosagesWithProgress(dosages, userId) {
   const logDate = normalizeLogDate();
-  const todayLogs = await queryLogsByUserIdAndDate(userId, logDate);
-  return Promise.all(
-    (dosages || []).map(async (dosage) => {
-      const todayCompletion = buildTodayCompletionMap(dosage, todayLogs, logDate);
-      return {
-        ...dosage,
-        progressPercent: computeScheduleProgressPercent(dosage, logDate),
-        todayCompletion,
-        periods: (dosage.periods || []).map((row) => ({
-          ...row,
-          completed: todayCompletion[row.period] === true,
-        })),
-      };
-    })
-  );
+  const [todayLogs, allLogs] = await Promise.all([
+    queryLogsByUserIdAndDate(userId, logDate),
+    queryLogsByUserId(userId),
+  ]);
+  const logsByDosageId = new Map();
+  for (const log of allLogs || []) {
+    const dosageId = String(log?.dosageId || "").trim();
+    if (!dosageId) continue;
+    if (!logsByDosageId.has(dosageId)) logsByDosageId.set(dosageId, []);
+    logsByDosageId.get(dosageId).push(log);
+  }
+
+  return (dosages || []).map((dosage) => {
+    const dosageId = String(dosage?.id || dosage?._id || "").trim();
+    const dosageLogs = logsByDosageId.get(dosageId) || [];
+    const todayCompletion = buildTodayCompletionMap(dosage, todayLogs, logDate);
+    return {
+      ...dosage,
+      // Completion % only advances when the client logs doses in the app — never by calendar alone.
+      progressPercent: computeProgressPercent(dosage, dosageLogs),
+      todayCompletion,
+      periods: (dosage.periods || []).map((row) => ({
+        ...row,
+        completed: todayCompletion[row.period] === true,
+      })),
+    };
+  });
 }
 
 exports.listCoachUserSupplementDosagesController = asyncHandler(async (req, res) => {
@@ -115,7 +128,7 @@ exports.createCoachUserSupplementDosageController = asyncHandler(async (req, res
     message: "Nutrition dosage saved to schedule (not yet in client app)",
     dosage: {
       ...dosage,
-      progressPercent: computeScheduleProgressPercent(dosage),
+      progressPercent: 0,
     },
   });
 });
